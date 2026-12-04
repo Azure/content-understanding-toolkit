@@ -36,6 +36,7 @@ from cu_cli_core.analysis import (
     analyze_url_inline_with_usage,
     analyze_url_with_usage,
     dedupe_same_file,
+    delete_analysis_result,
     disambiguate_collisions,
     plan_jobs,
 )
@@ -174,40 +175,17 @@ class _DeletingClient(_FakeClient):
         self.deleted.append(operation_id)
 
 
-def test_analyze_bytes_deletes_service_result_after_retrieval(tmp_path):
+def test_analyze_bytes_returns_operation_id_and_never_deletes_itself():
     client = _DeletingClient()
-    response = analyze_bytes_with_usage(
-        client, "prebuilt-layout", b"abc", raw_json=True, delete_result=True
-    )
-    assert response.result["id"] == "operation-id"  # result was fetched first
-    assert client.deleted == ["operation-id"]
-    assert response.result_deleted is True
-
-    f = tmp_path / "doc.pdf"
-    f.write_bytes(b"%PDF-1.4 hello")
-    job = AnalyzeJob(
-        input_ref=str(f), analyzer_id="prebuilt-layout", output_format="json", delete_result=True
-    )
-    assert analyze_one(client, job)["status"] == "Succeeded"
-    assert client.deleted == ["operation-id", "operation-id"]
+    response = analyze_bytes_with_usage(client, "prebuilt-layout", b"abc", raw_json=True)
+    assert response.operation_id == "operation-id"
+    assert client.deleted == []  # the caller deletes once its outputs are written
 
 
-def test_analyze_bytes_delete_failure_is_reported_not_raised():
-    client = _DeletingClient(fail_delete=True)
-    response = analyze_bytes_with_usage(
-        client, "prebuilt-layout", b"abc", raw_json=True, delete_result=True
-    )
-    assert response.result["status"] == "Succeeded"
-    assert response.result_deleted is False
-
-
-def test_analyze_bytes_keeps_result_by_default_and_deletes_markdown_runs_too():
-    client = _DeletingClient()
-    assert analyze_bytes_with_usage(client, "a", b"x", raw_json=True).result_deleted is None
-    assert client.deleted == []
-    # The markdown (non-raw) path deletes as well: the id comes from the poller.
-    assert analyze_bytes_with_usage(client, "a", b"x", delete_result=True).result_deleted is True
-    assert client.deleted == ["operation-id"]
+def test_delete_analysis_result_reports_failure_instead_of_raising():
+    assert delete_analysis_result(_DeletingClient(), "op") is True
+    assert delete_analysis_result(_DeletingClient(fail_delete=True), "op") is False
+    assert delete_analysis_result(_DeletingClient(), None) is None
 
 
 def test_analyze_bytes_and_one_inline_use_the_synchronous_client_method(tmp_path):

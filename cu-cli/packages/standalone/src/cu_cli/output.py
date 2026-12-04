@@ -4,7 +4,7 @@
 """Output helpers: JSON / markdown / pretty tables.
 
 ``console`` is routed to stderr so the stdout pipe contract for
-``cu analyze ... --json | jq`` is never broken by status output. Data
+``cu analyze ... --format json | jq`` is never broken by status output. Data
 payloads use ``sys.stdout.write`` / explicit file writes, or ``result_console``
 for Rich-rendered result content (e.g. ``cu profile list`` / ``cu profile show``)
 that still needs to be redirectable/pipeable via stdout.

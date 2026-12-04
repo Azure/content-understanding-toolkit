@@ -54,7 +54,7 @@ def test_help_exposes_preview_contract_and_removes_replaced_options():
         "--pattern",
         "--recursive",
         "--format",
-        "--json",
+        "--anchor-level",
         "--output-file",
         "--output-dir",
         "--on-existing",
@@ -63,7 +63,7 @@ def test_help_exposes_preview_contract_and_removes_replaced_options():
         "--auth-mode",
     ):
         assert option in result.output
-    for replaced in ("--out ", "--output ", "--force", "--skip-existing", "--report "):
+    for replaced in ("--out ", "--output ", "--force", "--skip-existing", "--report ", "--json", "--llm-input", "--keep-result"):
         assert replaced not in result.output
 
 
@@ -128,7 +128,7 @@ def test_https_sas_url_reaches_url_runner_without_secret_in_display(
 
     monkeypatch.setattr("cu_cli.commands.analyze._run_one", run_one)
 
-    result = _run("analyze", *input_option, url, "--json")
+    result = _run("analyze", *input_option, url, "--format", "json")
 
     assert result.exit_code == 0, result.output
     assert captured[0].input_url == url
@@ -148,7 +148,7 @@ def test_success_json_redacts_sas_echoed_by_service(analyze_runtime, monkeypatch
         lambda _client, job: (job, {"warning": f"Downloaded {job.input_url}"}),
     )
 
-    result = _run("analyze", url, "--json")
+    result = _run("analyze", url, "--format", "json")
 
     assert result.exit_code == 0, result.output
     assert secret not in result.output
@@ -206,7 +206,7 @@ def test_remote_result_preserves_unrelated_links_and_markdown(
     output_dir = Path("results")
     args = ["analyze", url]
     if json_output:
-        args.append("--json")
+        args += ["--format", "json"]
     if write_file:
         args.extend(["--output-dir", str(output_dir)])
 
@@ -322,7 +322,7 @@ def test_remote_result_redaction_preserves_span_boundaries(
     )
     args = ["analyze", url]
     if json_output:
-        args.append("--json")
+        args += ["--format", "json"]
     destination = tmp_path / ("result.json" if json_output else "result.md")
     if write_file:
         args.extend(["--output-file", str(destination)])
@@ -407,7 +407,7 @@ def test_remote_json_redaction_preserves_nested_spans(
     monkeypatch.setattr(
         "cu_cli.commands.analyze._run_one", lambda _client, job: (job, original),
     )
-    args = ["analyze", url, "--json"]
+    args = ["analyze", url, "--format", "json"]
     destination = tmp_path / "result.json"
     if write_file:
         args.extend(["--output-file", str(destination)])
@@ -489,7 +489,7 @@ def test_remote_json_preserves_sdk_response_envelope(
         ),
     )
     monkeypatch.setattr("cu_cli.commands.analyze.build_client", lambda *_args, **_kwargs: client)
-    args = ["analyze", *input_option, url, "--json"]
+    args = ["analyze", *input_option, url, "--format", "json"]
     if inline:
         args.append("--inline")
     if show_usage:
@@ -584,7 +584,7 @@ def test_remote_same_basename_follows_existing_policy_across_invocations(
         return job, {"document": urls.index(job.input_url)}
 
     monkeypatch.setattr("cu_cli.commands.analyze._run_one", run_one)
-    first = _run("analyze", "--url", urls[0], "--json", "--output-dir", "results")
+    first = _run("analyze", "--url", urls[0], "--format", "json", "--output-dir", "results")
     assert first.exit_code == 0, first.output
     if policy != "reanalyze":
         monkeypatch.setattr(
@@ -593,7 +593,7 @@ def test_remote_same_basename_follows_existing_policy_across_invocations(
         )
 
     repeated = _run(
-        "analyze", "--url", next_url, "--json", "--output-dir", "results",
+        "analyze", "--url", next_url, "--format", "json", "--output-dir", "results",
         "--on-existing", policy,
     )
 
@@ -621,7 +621,7 @@ def test_remote_legacy_hash_result_is_not_reused(analyze_runtime, monkeypatch, t
     monkeypatch.setattr("cu_cli.commands.analyze._run_one", run_one)
 
     result = _run(
-        "analyze", "--url", url, "--json", "--output-dir", str(output_dir),
+        "analyze", "--url", url, "--format", "json", "--output-dir", str(output_dir),
         "--on-existing", "skip",
     )
 
@@ -662,7 +662,7 @@ def test_remote_result_filename_is_written_and_reused(
     else:
         args.extend(["--output-dir", str(output_dir)])
     if json_output:
-        args.append("--json")
+        args += ["--format", "json"]
 
     result = _run(*args)
     assert result.exit_code == 0, result.output
@@ -703,7 +703,7 @@ def test_remote_overlong_filename_fails_before_client_or_writes(
         "--output-dir", str(output_dir), "--report-file", str(report),
     ]
     if json_output:
-        args.append("--json")
+        args += ["--format", "json"]
     if dry_run:
         args.append("--dry-run")
 
@@ -749,7 +749,7 @@ def test_remote_output_collision_fails_before_client_or_writes(
         "--report-file", str(report), "--on-existing", policy,
     ]
     if json_output:
-        args.append("--json")
+        args += ["--format", "json"]
     if dry_run:
         args.append("--dry-run")
 
@@ -781,7 +781,7 @@ def test_remote_mixed_collision_does_not_modify_existing_results(monkeypatch, tm
 
     result = _run(
         "analyze", "https://example.test/input.pdf?sig=secret", str(local),
-        "--json", "--output-dir", str(output_dir), "--on-existing", policy,
+        "--format", "json", "--output-dir", str(output_dir), "--on-existing", policy,
     )
 
     assert result.exit_code == 2, result.output
@@ -819,7 +819,7 @@ def test_sas_url_dry_run_redacts_secret_and_reports_unavailable_size(
         "analyze",
         *input_option,
         url,
-        "--json",
+        "--format", "json",
         "--output-dir",
         "results",
         "--dry-run",
@@ -859,7 +859,7 @@ def test_remote_service_error_redacts_sas_in_output_and_report(
     result = _run(
         "analyze",
         url,
-        "--json",
+        "--format", "json",
         *output_args,
         "--report-file",
         "report.json",
@@ -888,7 +888,7 @@ def test_remote_batch_writes_safe_distinct_results(analyze_runtime, input_option
     result = _run(
         "analyze",
         *input_args,
-        "--json",
+        "--format", "json",
         "--output-dir",
         "results",
         "--yes",
@@ -918,7 +918,7 @@ def test_source_pattern_is_nonrecursive_and_accepts_unknown_extensions(
         str(source),
         "--pattern",
         "*.new",
-        "--json",
+        "--format", "json",
         "--output-dir",
         "results",
         "--yes",
@@ -939,7 +939,7 @@ def test_recursive_source_preserves_relative_output_path(analyze_runtime):
         "--source",
         "documents",
         "--recursive",
-        "--json",
+        "--format", "json",
         "--output-dir",
         "results",
         "--yes",
@@ -956,7 +956,7 @@ def test_output_file_writes_single_primary_payload(analyze_runtime):
         "analyze",
         "--file",
         "input.pdf",
-        "--json",
+        "--format", "json",
         "--output-file",
         "custom.json",
     )
@@ -994,7 +994,7 @@ def test_output_write_preflight_prevents_service_call(
         lambda *_args, **_kwargs: pytest.fail("client must not build"),
     )
 
-    result = _run("analyze", "input.pdf", "--json", *output_args)
+    result = _run("analyze", "input.pdf", "--format", "json", *output_args)
 
     assert result.exit_code == 1
     assert "permission denied" in result.output
@@ -1020,7 +1020,7 @@ def test_output_write_preflight_rejects_file_ancestor_before_service_call(
         lambda *_args, **_kwargs: pytest.fail("client must not build"),
     )
 
-    result = _run("analyze", "input.pdf", "--json", *output_args)
+    result = _run("analyze", "input.pdf", "--format", "json", *output_args)
     output = result.output.lower()
 
     assert result.exit_code == 2
@@ -1045,7 +1045,7 @@ def test_single_stdout_analysis_uses_registered_core_operation(
 
     monkeypatch.setattr("cu_cli.commands.analyze.resolve_identifier", resolve)
 
-    result = _run("analyze", "input.pdf", "--json")
+    result = _run("analyze", "input.pdf", "--format", "json")
 
     assert result.exit_code == 0, result.output
     assert resolved == ["cu_cli_core.operations.analysis#execute_analyze"]
@@ -1094,7 +1094,7 @@ def test_dry_run_makes_no_client_call_or_file_write(monkeypatch):
         "analyze",
         "--source",
         str(source),
-        "--json",
+        "--format", "json",
         "--output-dir",
         "results",
         "--report-file",
@@ -1122,7 +1122,7 @@ def test_discovery_skips_are_in_batch_report(analyze_runtime):
         "analyze",
         "--source",
         str(source),
-        "--json",
+        "--format", "json",
         "--output-dir",
         "results",
         "--report-file",
@@ -1172,7 +1172,7 @@ def test_on_existing_policy(analyze_runtime, monkeypatch, policy, expected_calls
     result = _run(
         "analyze",
         "input.pdf",
-        "--json",
+        "--format", "json",
         "--output-file",
         str(output),
         "--on-existing",
@@ -1189,7 +1189,7 @@ def test_report_uses_stable_statuses_and_is_written_after_success(analyze_runtim
     result = _run(
         "analyze",
         "input.pdf",
-        "--json",
+        "--format", "json",
         "--report-file",
         "report.json",
     )
@@ -1226,7 +1226,7 @@ def test_auth_mode_is_forwarded_to_client_builder(monkeypatch):
         lambda _client, job: (job, {"status": "Succeeded"}),
     )
 
-    result = _run("analyze", "input.pdf", "--json", "--auth-mode", "login")
+    result = _run("analyze", "input.pdf", "--format", "json", "--auth-mode", "login")
 
     assert result.exit_code == 0, result.output
     assert captured["auth_mode_override"] == "login"

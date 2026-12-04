@@ -1,15 +1,16 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license.
 
-"""``cu resolve`` — turn rich-markdown anchors into page, bounding box and context.
+"""``cu resolve`` and ``cu render`` — offline views of a saved analyze result.
 
-Purely local: reads the ``--json`` result written by ``cu analyze`` and never
-calls the service.
+Purely local: both read the JSON result written by ``cu analyze --format json|both``
+and never call the service.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import rich_click as click
@@ -18,15 +19,30 @@ from cu_cli_core.rich_markdown import RichMarkdownError, resolve_ids
 
 from ..errors import CuCliError, friendly_errors
 from ..exit_codes import VALIDATION_FAILURE
-from ..output import dump_json
+from ..output import dump_json, dump_markdown
+
+
+def _load_result(result: Path) -> dict:
+    try:
+        payload = json.loads(result.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CuCliError(f"cannot read {result}: {exc}", exit_code=VALIDATION_FAILURE) from exc
+    if not isinstance(payload, dict):
+        raise CuCliError(
+            f"{result} is not a cu analyze result.",
+            hint="pass the file written by `cu analyze FILE --format both --output-file NAME`.",
+            exit_code=VALIDATION_FAILURE,
+        )
+    return payload
 
 
 @click.command(
     "resolve",
-    help="Resolve rich-markdown anchors (s3, t0, f2, p30) to page + bounding box (+ context).",
-    epilog="Ids come from `cu analyze FILE` (s3 = section, t0 = table, f2 = figure) or "
-           "`cu analyze FILE --level paragraph` (p30 = paragraph). RESULT is the matching "
-           "--json output. Coordinates are in inches on the page; bbox = {page, x, y, w, h}.\n\n"
+    help="Resolve Markdown anchors (s3, t0, f2, p30) to page + bounding box (+ context).",
+    epilog="Ids come from `<!-- cu-anchor: ID -->` markers written by `cu analyze FILE "
+           "--anchor-level coarse` (s3 = section 3, t0 = table 0, f2 = figure 2) or "
+           "`--anchor-level paragraph` (also p30 = paragraph 30). RESULT is the matching "
+           "JSON from --format both or json. Coordinates are in inches on the page; bbox = {page, x, y, w, h}.\n\n"
            "[white] [/white]\n\n"
            "[bold cyan]Common commands:[/bold cyan]\n\n"
            "[bold green]cu resolve[/bold green] [bold yellow]doc.json p30[/bold yellow]\n\n"
@@ -43,16 +59,7 @@ from ..output import dump_json
               help="Truncate returned text to N characters (0 = full text).")
 @friendly_errors
 def cmd_resolve(result: Path, ids: tuple[str, ...], around: int, text_chars: int) -> None:
-    try:
-        payload = json.loads(result.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CuCliError(f"cannot read {result}: {exc}", exit_code=VALIDATION_FAILURE) from exc
-    if not isinstance(payload, dict):
-        raise CuCliError(
-            f"{result} is not a cu analyze result.",
-            hint="pass the file written by `cu analyze FILE --json --output-file PATH`.",
-            exit_code=VALIDATION_FAILURE,
-        )
+    payload = _load_result(result)
     try:
         resolved = resolve_ids(
             payload, ids, around=around, text_chars=None if text_chars == 0 else text_chars,
@@ -61,3 +68,27 @@ def cmd_resolve(result: Path, ids: tuple[str, ...], around: int, text_chars: int
         raise CuCliError(str(exc), exit_code=VALIDATION_FAILURE) from exc
     resolved["source"] = str(result)
     dump_json(resolved)
+
+
+@click.command(
+    "render",
+    help="Render a saved analyze result (JSON) as Markdown, without a service call.",
+    epilog="RESULT is the JSON from `cu analyze FILE --format json|both`. Use it to get the "
+           "Markdown later or with another --anchor-level, without re-analyzing.\n\n"
+           "[white] [/white]\n\n"
+           "[bold cyan]Common commands:[/bold cyan]\n\n"
+           "[bold green]cu render[/bold green] [bold yellow]doc.json[/bold yellow] "
+           "[bold cyan]--anchor-level paragraph[/bold cyan]\n\n"
+           "[white]\u00a0\u00a0Markdown with an anchor on every paragraph, to stdout.[/white]",
+)
+@click.argument("result", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--anchor-level", type=click.Choice(["page", "coarse", "paragraph"]),
+              default="page", show_default=True,
+              help="page (page markers only), coarse (sections, tables, figures) or paragraph.")
+@click.option("--output-file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Write the Markdown to this file (its path is printed) instead of stdout.")
+@friendly_errors
+def cmd_render(result: Path, anchor_level: str, output_file: Path | None) -> None:
+    dump_markdown(_load_result(result), out=output_file, level=anchor_level)
+    if output_file is not None:
+        sys.stdout.write(f"{output_file}\n")

@@ -188,7 +188,7 @@ def test_env_var_list_redacts_sensitive_values_in_all_formats(monkeypatch):
             ("analyze", "--help"),
             (
                 "cu analyze FILE",
-                "cu analyze FILE -a prebuilt-invoice --json",
+                "cu analyze FILE -a prebuilt-invoice --format json",
                 "cu analyze --source DIRECTORY --output-dir TARGET_DIR",
             ),
         ),
@@ -1341,29 +1341,40 @@ def test_analyze_format_both_writes_md_and_json_and_lists_them_on_stdout(monkeyp
     monkeypatch.setattr("cu_cli.commands.analyze._run_one",
                         lambda _c, job: (calls.append(job.input_ref), (job, result))[1])
 
-    res = _run("analyze", "doc.pdf", "--level", "paragraph", "--format", "both", "--output-file", "doc")
+    res = _run("analyze", "doc.pdf", "--format", "both", "--output-file", "plain")
     assert res.exit_code == 0, res.output
-    assert len(calls) == 1  # one billed call, two files
-    assert "<!--p0--># Title" in Path("doc.md").read_text(encoding="utf-8")
+    assert "cu-anchor" not in Path("plain.md").read_text(encoding="utf-8")  # anchors are opt-in
+
+    res = _run("analyze", "doc.pdf", "--anchor-level", "paragraph", "--format", "both",
+               "--output-file", "doc")
+    assert res.exit_code == 0, res.output
+    assert len(calls) == 2  # one billed call per run, two files each
+    assert "<!-- cu-anchor: p0 --># Title" in Path("doc.md").read_text(encoding="utf-8")
     saved = json.loads(Path("doc.json").read_text(encoding="utf-8"))
-    assert saved["status"] == "Succeeded" and "id" not in saved  # operation id never echoed
+    assert saved["status"] == "Succeeded" and saved["id"] == "op-1"
     assert [ln for ln in res.output.splitlines() if ln in ("doc.md", "doc.json")] == ["doc.md", "doc.json"]
 
     res = _run("resolve", "doc.json", "p0", "zz")
     assert res.exit_code == 0, res.output
     resolved = json.loads(res.output)["results"]
     assert resolved[0]["page"] == 1 and resolved[0]["bbox"]["x"] == 1 and resolved[0]["text"] == "# Title"
-    assert resolved[1] == {"id": "zz", "error": "unknown id",
-                           "hint": "check the id in the rich markdown (<!--id--> markers)"}
+    assert resolved[1]["error"] == "unknown id"
 
-    # both needs a destination; existing-file policy still applies; --json stays a shorthand
+    # offline re-render from the saved JSON, any anchor level, no service call
+    res = _run("render", "plain.json", "--anchor-level", "paragraph")
+    assert res.exit_code == 0 and "<!-- cu-anchor: p0 --># Title" in res.output
+    assert len(calls) == 2
+
+    # both needs a destination; the .md sibling counts as an existing result too
     res = _run("analyze", "doc.pdf", "--format", "both")
     assert res.exit_code == 2 and "--output-file" in _plain(res.output)
+    Path("doc.json").unlink()
     res = _run("analyze", "doc.pdf", "--format", "both", "--output-file", "doc")
     assert res.exit_code == 2 and "already exist" in _plain(res.output)
-    res = _run("analyze", "doc.pdf", "--json")
+    res = _run("analyze", "doc.pdf", "--format", "json")
     assert res.exit_code == 0 and json.loads(res.output)["status"] == "Succeeded"
-    assert _run("analyze", "doc.pdf", "--llm-input").exit_code == 0
+    for removed in ("--json", "--llm-input", "--keep-result"):
+        assert _run("analyze", "doc.pdf", removed).exit_code == 2
 
     # batch: NAME.result.json + NAME.result.md per input, listed on stdout
     Path("b").mkdir()
@@ -1373,6 +1384,35 @@ def test_analyze_format_both_writes_md_and_json_and_lists_them_on_stdout(monkeyp
     assert res.exit_code == 0, res.output
     assert sorted(p.name for p in Path("out").iterdir()) == [
         "one.pdf.result.json", "one.pdf.result.md", "two.pdf.result.json", "two.pdf.result.md"]
+
+
+def test_analyze_deletes_service_result_only_after_outputs_are_written(monkeypatch):
+    from cu_cli_core.analysis import AnalyzeResponse
+
+    Path("doc.pdf").write_bytes(b"x")
+    result = {"status": "Succeeded", "result": {"contents": [{"markdown": "# T", "kind": "document"}]}}
+
+    class _Client:
+        fail = False
+        deleted: list[tuple[str, bool]] = []
+
+        def delete_result(self, operation_id):
+            if self.fail:
+                raise RuntimeError("403")
+            self.deleted.append((operation_id, Path("out/doc.pdf.result.md").exists()))
+
+    client = _Client()
+    monkeypatch.setattr("cu_cli.commands.analyze.build_client", lambda *_a, **_k: client)
+    monkeypatch.setattr("cu_cli.commands.analyze._run_one",
+                        lambda _c, job: (job, AnalyzeResponse(result=result, operation_id="op-9")))
+
+    res = _run("analyze", "doc.pdf", "--format", "both", "--output-dir", "out")
+    assert res.exit_code == 0, res.output
+    assert client.deleted == [("op-9", True)]  # deleted, and only once the files existed
+
+    client.fail = True
+    res = _run("analyze", "doc.pdf")
+    assert res.exit_code == 0 and "could not delete" in _plain(res.output) and "op-9" in res.output
 
 
 def test_readme_sample_analyze_single_file_output_json(monkeypatch):
@@ -1386,7 +1426,7 @@ def test_readme_sample_analyze_single_file_output_json(monkeypatch):
     monkeypatch.setattr("cu_cli.commands.analyze._run_one", _fake_run_one)
 
     res = _run(
-        "analyze", "sample_invoice.pdf", "--analyzer", "prebuilt-layout", "--json"
+        "analyze", "sample_invoice.pdf", "--analyzer", "prebuilt-layout", "--format", "json"
     )
     assert res.exit_code == 0, res.output
     payload = json.loads(res.output)
@@ -1436,7 +1476,7 @@ def test_analyze_accepts_short_analyzer_option(monkeypatch):
         "sample_invoice.pdf",
         "-a",
         "my_custom_analyzer_v1",
-        "--json",
+        "--format", "json",
     )
     assert res.exit_code == 0, res.output
     assert captured["analyzer"] == "my_custom_analyzer_v1"
@@ -1473,7 +1513,7 @@ def test_readme_sample_analyze_glob_writes_json_output_files(monkeypatch):
 
     res = _run(
         "analyze", "--source", "sample_files", "--pattern", "*.pdf", "--recursive",
-        "--analyzer", "prebuilt-layout", "--output-dir", "out", "--json",
+        "--analyzer", "prebuilt-layout", "--output-dir", "out", "--format", "json",
     )
     assert res.exit_code == 0, res.output
     out_files = sorted(p.relative_to("out").as_posix() for p in Path("out").rglob("*.result.json"))
@@ -1527,7 +1567,7 @@ def test_analyze_output_dir_writes_correct_sidecar_extension_for_each_view(monke
 
     assert _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "json_out", "--json",
+        "--output-dir", "json_out", "--format", "json",
     ).exit_code == 0
     assert (Path("json_out") / "doc.pdf.result.json").exists()
     assert not (Path("json_out") / "doc.pdf.result.md").exists()
@@ -1551,7 +1591,7 @@ def test_analyze_inline_uses_synchronous_runner(monkeypatch):
     monkeypatch.setattr("cu_cli.commands.analyze._run_one_inline", _fake_inline)
 
     res = _run(
-        "analyze", "-i", str(sample), "--analyzer", "prebuilt-layout", "--json",
+        "analyze", "-i", str(sample), "--analyzer", "prebuilt-layout", "--format", "json",
         "--api-version", "2026-06-01-preview",
     )
 
@@ -1575,7 +1615,7 @@ def test_analyze_inline_supports_prebuilt_digital_parse(monkeypatch):
 
     res = _run(
         "analyze", "--inline", str(sample), "--analyzer", "prebuilt-digitalParse",
-        "--json", "--api-version", "2026-06-01-preview",
+        "--format", "json", "--api-version", "2026-06-01-preview",
     )
 
     assert res.exit_code == 0, res.output
@@ -1634,7 +1674,7 @@ def test_analyze_inline_defers_analyzer_support_to_service(monkeypatch):
 
     res = _run(
         "analyze", "--inline", "sample.pdf", "--analyzer", "future-analyzer",
-        "--json",
+        "--format", "json",
         "--api-version", "2026-06-01-preview",
     )
 
@@ -1659,7 +1699,7 @@ def test_analyze_usage_prints_inline_usage_to_stderr_without_changing_json(monke
 
     res = _run(
         "analyze", "sample.pdf", "--inline", "--usage", "--analyzer", "prebuilt-layout",
-        "--json",
+        "--format", "json",
         "--api-version", "2026-06-01-preview", "--time",
     )
 
@@ -1712,7 +1752,7 @@ def test_analyze_usage_prints_lro_usage_for_each_batch_input(monkeypatch):
 
     res = _run(
         "analyze", "one.pdf", "two.pdf", "--usage", "--analyzer", "prebuilt-layout",
-        "--json", "--output-dir", "results", "--api-version", "2026-06-01-preview",
+        "--format", "json", "--output-dir", "results", "--api-version", "2026-06-01-preview",
     )
 
     assert res.exit_code == 0, res.output
@@ -1740,7 +1780,7 @@ def test_analyze_usage_supports_ga_api_version(monkeypatch):
 
     res = _run(
         "analyze", "sample.pdf", "--usage", "--analyzer", "prebuilt-layout",
-        "--json",
+        "--format", "json",
     )
 
     assert res.exit_code == 0, res.output
@@ -2561,7 +2601,7 @@ def test_analyze_on_exists_gate_errors_when_results_exist(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json",
+        "--output-dir", "out", "--format", "json",
     )
     assert res.exit_code == 2, res.output
     assert calls == []  # nothing billed
@@ -2593,7 +2633,7 @@ def test_analyze_on_existing_skip_skips_existing_result(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json", "--on-existing", "skip",
+        "--output-dir", "out", "--format", "json", "--on-existing", "skip",
     )
     assert res.exit_code == 0, res.output
     assert calls == []
@@ -2617,7 +2657,7 @@ def test_analyze_on_existing_reanalyzes_existing_result(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json", "--on-existing", "reanalyze", "--yes",
+        "--output-dir", "out", "--format", "json", "--on-existing", "reanalyze", "--yes",
     )
     assert res.exit_code == 0, res.output
     assert [Path(call).name for call in calls] == ["doc.pdf"]  # re-billed
@@ -2643,7 +2683,7 @@ def test_analyze_on_exists_env_skip(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json",
+        "--output-dir", "out", "--format", "json",
     )
     assert res.exit_code == 0, res.output
     assert calls == []
@@ -2667,7 +2707,7 @@ def test_analyze_on_exists_flag_overrides_env(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json", "--on-existing", "reanalyze",
+        "--output-dir", "out", "--format", "json", "--on-existing", "reanalyze",
     )
     assert res.exit_code == 0, res.output
     assert [Path(call).name for call in calls] == ["doc.pdf"]
@@ -2683,7 +2723,7 @@ def test_analyze_on_exists_invalid_env_fails_fast(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json",
+        "--output-dir", "out", "--format", "json",
     )
     assert res.exit_code == 2, res.output
     assert "CU_ON_EXISTS" in res.output
@@ -2696,7 +2736,7 @@ def test_analyze_rejects_invalid_on_existing_policy(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json", "--on-existing", "overwrite",
+        "--output-dir", "out", "--format", "json", "--on-existing", "overwrite",
     )
     assert res.exit_code == 2, res.output
     assert "Invalid value for '--on-existing'" in _plain(res.output)
@@ -2718,7 +2758,7 @@ def test_analyze_fresh_out_dir_needs_no_mode(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json",
+        "--output-dir", "out", "--format", "json",
     )
     assert res.exit_code == 0, res.output
     assert [Path(call).name for call in calls] == ["doc.pdf"]
@@ -2740,7 +2780,7 @@ def test_analyze_batch_disambiguates_same_name_inputs(monkeypatch):
 
     res = _run(
         "analyze", "a/foo.pdf", "b/foo.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json",
+        "--output-dir", "out", "--format", "json",
     )
     assert res.exit_code == 0, res.output
     produced = sorted(Path("out").rglob("*.result.json"))
@@ -2768,7 +2808,7 @@ def test_analyze_absolute_directory_out_is_relative_to_source_root(monkeypatch, 
         "prebuilt-layout",
         "--output-dir",
         "out",
-        "--json",
+        "--format", "json",
         "--recursive",
     )
 
@@ -2794,7 +2834,7 @@ def test_analyze_skips_duplicate_same_physical_file(monkeypatch):
 
     res = _run(
         "analyze", "d/report.pdf", "d/../d/report.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--json", "--report-file", "report.json",
+        "--output-dir", "out", "--format", "json", "--report-file", "report.json",
     )
     assert res.exit_code == 0, res.output
     assert len(analyzed) == 1  # the same physical file is analyzed only once
@@ -2947,7 +2987,7 @@ def test_analyze_explicit_unknown_file_reaches_service(monkeypatch):
     monkeypatch.setattr("cu_cli.commands.analyze._run_one", _fake_run_one)
 
     res = _run(
-        "analyze", "archive.zip", "--analyzer", "custom-analyzer", "--json"
+        "analyze", "archive.zip", "--analyzer", "custom-analyzer", "--format", "json"
     )
     assert res.exit_code == 0, res.output
     assert Path(captured["input"]).name == "archive.zip"
@@ -3087,7 +3127,7 @@ def test_analyze_single_input_writes_report_on_failure(monkeypatch):
 
     res = _run(
         "analyze", "only.pdf", "--analyzer", "prebuilt-layout",
-        "--json", "--report-file", "report.json",
+        "--format", "json", "--report-file", "report.json",
     )
     assert res.exit_code == 1, res.output
     report = json.loads(Path("report.json").read_text(encoding="utf-8"))
@@ -3126,7 +3166,7 @@ def test_analyze_empty_markdown_error_is_user_facing_in_output_and_report(monkey
     out = _plain(res.output)
     assert "to_llm_input" not in out
     assert "Analysis succeeded, but the Markdown view was empty" in out
-    assert "Retry with --json to inspect the complete result" in out
+    assert "Retry with --format json to inspect the complete result" in out
     assert "corrupt" not in out
     assert "unsupported" not in out
 
@@ -3135,7 +3175,7 @@ def test_analyze_empty_markdown_error_is_user_facing_in_output_and_report(monkey
     assert "to_llm_input" not in failed["error"]
     assert failed["error"] == (
         "Analysis succeeded, but the Markdown view was empty. "
-        "Retry with --json to inspect the complete result."
+        "Retry with --format json to inspect the complete result."
     )
 
 
@@ -3166,7 +3206,7 @@ def test_analyze_single_stdout_empty_markdown_writes_actionable_failure_report(m
     assert res.exit_code == 1, res.output
     out = _plain(res.output)
     assert "Analysis succeeded, but the Markdown view was empty" in out
-    assert "Retry with --json" in out
+    assert "Retry with --format json" in out
     report = json.loads(Path("report.json").read_text(encoding="utf-8"))
     assert report["counts"] == {
         "succeeded": 0,
@@ -3274,7 +3314,7 @@ def test_analyze_report_absent_file_retains_current_behavior(monkeypatch):
 
     res = _run(
         "analyze", "only.pdf", "--analyzer", "prebuilt-layout",
-        "--json", "--report-file", "report.json",
+        "--format", "json", "--report-file", "report.json",
     )
 
     assert res.exit_code == 0, res.output
@@ -3311,7 +3351,7 @@ def test_analyze_report_result_path_collision_blocks_before_client(
 
     res = _run(
         "analyze", "invoice.pdf", "--analyzer", "prebuilt-layout",
-        "--json", "--output-dir", "results", "--report-file", str(report_path),
+        "--format", "json", "--output-dir", "results", "--report-file", str(report_path),
     )
 
     assert res.exit_code == 2, res.output
@@ -3333,7 +3373,7 @@ def test_analyze_report_near_result_path_succeeds(monkeypatch):
 
     res = _run(
         "analyze", "invoice.pdf", "--analyzer", "prebuilt-layout",
-        "--json", "--output-dir", "results", "--report-file", str(report_path),
+        "--format", "json", "--output-dir", "results", "--report-file", str(report_path),
     )
 
     assert res.exit_code == 0, res.output

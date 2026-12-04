@@ -30,8 +30,8 @@ DEFAULT_ANALYZER_ENV = "CU_DEFAULT_ANALYZER"
 
 # Zero-config defaults: the "*Search" prebuilts return layout markdown plus
 # LLM descriptions of figures/segments, which is what an agent needs to
-# understand a file it has never seen. Video wins for extensions shared with
-# audio (.mp4/.webm).
+# understand a file it has never seen. Video wins for .mp4, the only extension
+# both modalities accept (.webm is audio-only in the service limits).
 DEFAULT_ANALYZERS = {
     "document": "prebuilt-documentSearch",
     "image": "prebuilt-imageSearch",

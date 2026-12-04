@@ -114,14 +114,15 @@ def test_with_rich_markdown_shifts_segment_spans_for_sdk_models_too():
     for source in (payload, AnalysisResult(payload)):
         rich = with_rich_markdown(source, "paragraph")
         rendered = to_llm_input(AnalysisResult(dict(rich)))
-        assert "<!--p0-->AAAA" in rendered and "<!--p1-->BBBB" in rendered
-        assert "<!--p" not in rendered.replace("<!--p0-->AAAA", "").replace("<!--p1-->BBBB", "")
+        assert "<!-- cu-anchor: p0 -->AAAA" in rendered and "<!-- cu-anchor: p1 -->BBBB" in rendered
+        assert "cu-anchor: p" not in rendered.replace("<!-- cu-anchor: p0 -->AAAA", "").replace("<!-- cu-anchor: p1 -->BBBB", "")
 
 
 def test_parse_bbox_tolerates_missing_or_malformed_source():
     assert parse_bbox(None) is None
     assert parse_bbox("") is None
     assert parse_bbox("nonsense") is None
+    assert parse_bbox("D(1,a,b,c,d)") is None  # non-numeric coordinates
 
 
 def test_unwrap_result_accepts_envelope_and_bare_result():
@@ -166,7 +167,7 @@ def test_build_id_map_paragraph_skips_paragraphs_inside_tables_and_figures():
 
     id_map = build_id_map(content, "paragraph")
 
-    # The cell is addressed through t0; no <!--p3--> is injected into the <td>.
+    # The cell is addressed through t0; no <!-- cu-anchor: p3 --> is injected into the <td>.
     assert "p3" not in id_map["ids"]
     assert set(id_map["ids"]) == {"s0", "s1", "t0", "p0", "p1", "p2"}
 
@@ -182,10 +183,10 @@ def test_inject_ids_places_markers_outer_first_and_round_trips():
     rich, shift = inject_ids(MARKDOWN, id_map)
 
     # Several elements starting at the same offset share one marker, outer first.
-    assert rich.startswith("<!--s0,p0-->" + "# Title")
-    assert "<!--s1,p1-->First para." in rich
-    assert "<!--t0--><table>" in rich
-    assert "<!--p2-->Last para." in rich
+    assert rich.startswith("<!-- cu-anchor: s0,p0 -->" + "# Title")
+    assert "<!-- cu-anchor: s1,p1 -->First para." in rich
+    assert "<!-- cu-anchor: t0 --><table>" in rich
+    assert "<!-- cu-anchor: p2 -->Last para." in rich
     # Stripping the markers restores the exact service markdown.
     assert strip_ids(rich) == MARKDOWN
 
@@ -194,11 +195,11 @@ def test_inject_ids_shift_treats_marker_at_offset_as_after():
     id_map = build_id_map(_content(), "paragraph")
     rich, shift = inject_ids(MARKDOWN, id_map)
 
-    # Page 2 starts exactly where <!--t0--> is inserted: the marker must belong
+    # Page 2 starts exactly where <!-- cu-anchor: t0 --> is inserted: the marker must belong
     # to page 2 (so shift(TABLE) does not count it) ...
-    assert rich[shift(TABLE):].startswith("<!--t0--><table>")
+    assert rich[shift(TABLE):].startswith("<!-- cu-anchor: t0 --><table>")
     # ... while offsets after the marker are pushed by its length.
-    assert rich[shift(LAST):].startswith("<!--p2-->Last")
+    assert rich[shift(LAST):].startswith("<!-- cu-anchor: p2 -->Last")
     assert shift(0) == 0
 
 
@@ -211,7 +212,7 @@ def test_with_rich_markdown_shifts_page_spans_and_leaves_input_untouched():
     assert result == snapshot
     rich_md = bare["contents"][0]["markdown"]
     page2 = bare["contents"][0]["pages"][1]["spans"][0]
-    assert rich_md[page2["offset"]:].startswith("<!--t0-->")
+    assert rich_md[page2["offset"]:].startswith("<!-- cu-anchor: t0 -->")
     assert strip_ids(rich_md) == MARKDOWN
 
 
@@ -266,7 +267,7 @@ def test_resolve_ids_unknown_id_is_reported_not_raised():
     assert out["results"][0] == {
         "id": "p99",
         "error": "unknown id",
-        "hint": "check the id in the rich markdown (<!--id--> markers)",
+        "hint": "check the id in the markdown (<!-- cu-anchor: id --> markers)",
     }
 
 
@@ -274,3 +275,11 @@ def test_resolve_ids_unknown_id_is_reported_not_raised():
 def test_resolve_ids_requires_markdown_content():
     with pytest.raises(RichMarkdownError):
         resolve_ids({"contents": [{"kind": "document"}]}, ["p0"])
+
+
+def test_section_pages_come_from_page_spans_even_without_anchored_children():
+    # At coarse level paragraphs are not in the map, so a text-only section has
+    # no child with a bbox; its pages still follow from pages[].spans.
+    ids = build_id_map(_content(), "coarse")["ids"]
+    assert ids["s0"]["pages"] == [1, 2]
+    assert ids["s1"]["pages"] == [1, 2]  # was [2]: only the table child had a bbox

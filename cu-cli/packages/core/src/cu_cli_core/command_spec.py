@@ -283,40 +283,33 @@ ANALYZE = CommandSpec(
             value_type=ArgumentValueType.BOOLEAN,
         ),
         ArgumentSpec(
+            "--llm-input",
+            field="llm_input",
+            parser_name="llm_input",
+            help="Return the analyzer result formatted as generative AI model input.",
+            value_type=ArgumentValueType.BOOLEAN,
+            classification=SurfaceClassification.AZURE_ONLY,  # cu uses --format md
+        ),
+        ArgumentSpec(
             "--format",
             field="format",
             parser_name="output_format",
-            help="View of the result to emit: md (Markdown with element anchors, the default), "
-                 "json (the complete result), or both (writes NAME.md and NAME.json; needs "
+            help="View of the result to emit: md (LLM-ready Markdown, the default), "
+                 "json (the complete result with page and bounding box of every element), "
+                 "or both (writes NAME.md and NAME.json from one call; needs "
                  "--output-file NAME or --output-dir).",
             choices=("md", "json", "both"),
             classification=SurfaceClassification.FRONTEND_PRESENTATION,
         ),
         ArgumentSpec(
-            "--json",
-            field="json",
-            parser_name="json_output",
-            help="Shorthand for --format json.",
-            value_type=ArgumentValueType.BOOLEAN,
-            classification=SurfaceClassification.FRONTEND_PRESENTATION,
-        ),
-        ArgumentSpec(
-            "--level",
-            field="level",
-            parser_name="level",
-            help="Anchor granularity of the Markdown: coarse (sections, tables, figures) "
-                 "or paragraph (adds <!--p30--> on every paragraph).",
-            choices=("coarse", "paragraph"),
-            default="coarse",
-            classification=SurfaceClassification.FRONTEND_PRESENTATION,
-        ),
-        ArgumentSpec(
-            "--keep-result",
-            field="keep_result",
-            parser_name="keep_result",
-            help="Keep the analysis result on the service. By default it is deleted "
-                 "right after retrieval so it cannot be fetched again by operation id.",
-            value_type=ArgumentValueType.BOOLEAN,
+            "--anchor-level",
+            field="anchor_level",
+            parser_name="anchor_level",
+            help="Anchors in the Markdown that `cu resolve` maps back to page and bounding box: "
+                 "page (page markers only, the default), coarse (adds <!-- cu-anchor: s1 --> on "
+                 "sections, tables and figures) or paragraph (also on every paragraph).",
+            choices=("page", "coarse", "paragraph"),
+            default="page",
             classification=SurfaceClassification.FRONTEND_PRESENTATION,
         ),
         ArgumentSpec(

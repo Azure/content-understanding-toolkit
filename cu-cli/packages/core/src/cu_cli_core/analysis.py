@@ -46,9 +46,6 @@ class AnalyzeJob:
     out_path: Optional[Path] = None  # None => caller streams to stdout
     output_format: str = "markdown"
     input_url: Optional[str] = None
-    # Delete the analysis result on the service once outputs are written so it
-    # cannot be fetched again by operation id (shared-endpoint isolation).
-    delete_result: bool = False
 
 
 @dataclass
@@ -70,9 +67,9 @@ class AnalyzeResponse:
 
     result: Any
     usage: Any = None
-    # ``True``/``False`` when a service-side delete of the result was attempted,
-    # ``None`` when it was not requested or no operation id was available.
-    result_deleted: Optional[bool] = None
+    # Service-side id of the stored result; pass it to delete_analysis_result()
+    # once the caller has persisted the result.
+    operation_id: Optional[str] = None
 
 
 def delete_analysis_result(client: Any, operation_id: Optional[str]) -> Optional[bool]:
@@ -239,7 +236,6 @@ def analyze_bytes(
     data: bytes,
     *,
     raw_json: bool = False,
-    delete_result: bool = False,
 ) -> Any:
     """Analyze raw *data* with *analyzer_id* and return the completed result."""
     return analyze_bytes_with_usage(
@@ -247,7 +243,6 @@ def analyze_bytes(
         analyzer_id,
         data,
         raw_json=raw_json,
-        delete_result=delete_result,
     ).result
 
 
@@ -257,13 +252,8 @@ def analyze_bytes_with_usage(
     data: bytes,
     *,
     raw_json: bool = False,
-    delete_result: bool = False,
 ) -> AnalyzeResponse:
-    """Analyze raw *data* and retain usage metadata from the completed poller.
-
-    With ``delete_result`` the stored result is deleted from the service right
-    after it has been fetched (operation id from the poller).
-    """
+    """Analyze raw *data* and retain usage metadata from the completed poller."""
     kwargs = {"cls": _capture_raw_response} if raw_json else {}
     poller = client.begin_analyze_binary(
         analyzer_id=analyzer_id,
@@ -276,14 +266,15 @@ def analyze_bytes_with_usage(
         result = raw_response.json()
     else:
         result = completed
-    deleted: Optional[bool] = None
-    if delete_result:
-        operation_id = getattr(poller, "operation_id", None) or (
-            result.get("id") if isinstance(result, dict) else None
-        )
-        deleted = delete_analysis_result(client, operation_id)
     return AnalyzeResponse(
-        result=result, usage=getattr(poller, "usage", None), result_deleted=deleted
+        result=result, usage=getattr(poller, "usage", None),
+        operation_id=_operation_id(poller, result),
+    )
+
+
+def _operation_id(poller: Any, result: Any) -> Optional[str]:
+    return getattr(poller, "operation_id", None) or (
+        result.get("id") if isinstance(result, dict) else None
     )
 
 
@@ -329,7 +320,10 @@ def analyze_url_with_usage(
         result = raw_response.json()
     else:
         result = completed
-    return AnalyzeResponse(result=result, usage=getattr(poller, "usage", None))
+    return AnalyzeResponse(
+        result=result, usage=getattr(poller, "usage", None),
+        operation_id=_operation_id(poller, result),
+    )
 
 
 def analyze_bytes_inline(
@@ -425,7 +419,6 @@ def analyze_one(client: Any, job: AnalyzeJob) -> Any:
         job.analyzer_id,
         data,
         raw_json=job.output_format == "json",
-        delete_result=job.delete_result,
     )
 
 
@@ -462,7 +455,6 @@ def analyze_one_with_usage(client: Any, job: AnalyzeJob) -> AnalyzeResponse:
         job.analyzer_id,
         data,
         raw_json=job.output_format == "json",
-        delete_result=job.delete_result,
     )
 
 

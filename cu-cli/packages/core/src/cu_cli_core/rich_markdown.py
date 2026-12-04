@@ -10,19 +10,17 @@ markdown string, ``result.stringEncoding == "codePoint"``) and a ``source``
 (``D(page, x1,y1, ..., x4,y4)`` polygon in inches).
 
 This module derives short, stable ids from that structure and injects them
-into the markdown as HTML comments::
+into the markdown as HTML comments ("anchors")::
 
-    <!--s3--> ## 3 Results          section 3  (coarse)
-    <!--t0--> | col | col |          table 0    (coarse)
-    <!--f2--> ![](figures/...)       figure 2   (coarse)
-    <!--p30--> Lorem ipsum ...       paragraph 30 (``paragraph`` level)
+    <!-- cu-anchor: s3 --> ## 3 Results      section 3  (coarse)
+    <!-- cu-anchor: t0 --> | col | col |      table 0    (coarse)
+    <!-- cu-anchor: f2 --> ![](figures/...)   figure 2   (coarse)
+    <!-- cu-anchor: p30 --> Lorem ipsum ...   paragraph 30 (``paragraph`` level)
 
 The id numbering is the element's index in the corresponding result array, so
 ``p30`` is ``result.contents[0].paragraphs[30]`` — nothing has to be derived
 from the markdown. Injection is one linear pass over the sorted offsets; the
-``pages[].spans`` are shifted so downstream page markers stay aligned. The
-marker syntax ``<!--p30-->`` costs 4 tokens in the o200k tokenizer; coarse ids
-add roughly 1 % to a multi-page document.
+``pages[].spans`` are shifted so downstream page markers stay aligned.
 """
 
 from __future__ import annotations
@@ -38,7 +36,7 @@ DEFAULT_LEVEL = "coarse"
 _KIND_ORDER = {"s": 0, "f": 1, "t": 2, "p": 3}
 _ID_RE = re.compile(r"^([sftp])(\d+)$")
 _SOURCE_RE = re.compile(r"^D\((\d+),(.*)\)$")
-_MARKER_RE = re.compile(r"<!--([sftp]\d+(?:,[sftp]\d+)*)-->")
+_MARKER_RE = re.compile(r"<!-- cu-anchor: ([sftp]\d+(?:,[sftp]\d+)*) -->")
 
 MAP_SCHEMA = "cu-cli/id-map/v1"
 RESOLVE_SCHEMA = "cu-cli/resolve/v1"
@@ -54,7 +52,10 @@ def parse_bbox(source: str | None) -> dict[str, Any] | None:
     match = _SOURCE_RE.match(source or "")
     if not match:
         return None
-    values = [float(v) for v in match.group(2).split(",") if v.strip()]
+    try:
+        values = [float(v) for v in match.group(2).split(",") if v.strip()]
+    except ValueError:  # malformed coordinates: keep the anchor, drop the box
+        return None
     if len(values) < 4:
         return None
     if len(values) == 4:  # D(page,left,top,width,height) — the compact form
@@ -185,9 +186,17 @@ def build_id_map(content: Mapping[str, Any], level: str = DEFAULT_LEVEL) -> dict
         if resolved:
             entry["children"] = resolved
 
+    # Section pages come from pages[].spans, so text-only sections get them too.
+    page_ranges = [
+        (int(page.get("pageNumber") or number), int(sp["offset"]), int(sp["offset"]) + int(sp["length"]))
+        for number, page in enumerate(content.get("pages") or [], start=1)
+        for sp in page.get("spans") or []
+    ]
     for entry in ids.values():
         if entry["kind"] == "section":
-            pages = sorted({int(ids[c]["bbox"]["page"]) for c in _child_ids(entry, ids) if ids[c].get("bbox")})
+            start = int(entry["span"]["offset"])
+            end = start + int(entry["span"]["length"])
+            pages = sorted({n for n, lo, hi in page_ranges if lo < end and start < hi})
             if pages:
                 entry["pages"] = pages
 
@@ -202,18 +211,10 @@ def build_id_map(content: Mapping[str, Any], level: str = DEFAULT_LEVEL) -> dict
 
 
 # --------------------------------------------------------------------------- injection
-def _child_ids(entry: Mapping[str, Any], ids: Mapping[str, Any]) -> list[str]:
-    """Block ids under a section, recursing into sub-sections (children are resolved ids)."""
-    out: list[str] = []
-    for cid in entry.get("children") or []:
-        out += _child_ids(ids[cid], ids) if cid.startswith("s") else [cid]
-    return out
-
-
 def inject_ids(
     markdown: str, id_map: Mapping[str, Any]
 ) -> tuple[str, Callable[[int], int]]:
-    """Insert ``<!--id-->`` markers at every element's ``span.offset``.
+    """Insert ``<!-- cu-anchor: id -->`` markers at every element's ``span.offset``.
 
     Returns ``(rich_markdown, shift)`` where ``shift(offset)`` maps an offset in
     the original markdown to the same position in the rich markdown (markers
@@ -230,7 +231,7 @@ def inject_ids(
     parts: list[str] = []
     last = 0
     for offset in sorted(at_offset):
-        marker = "<!--" + ",".join(sorted(at_offset[offset], key=_sort_key)) + "-->"
+        marker = "<!-- cu-anchor: " + ",".join(sorted(at_offset[offset], key=_sort_key)) + " -->"
         parts.append(markdown[last:offset])
         parts.append(marker)
         last = offset
@@ -244,7 +245,7 @@ def inject_ids(
 
 
 def with_rich_markdown(result: Mapping[str, Any], level: str = DEFAULT_LEVEL) -> dict[str, Any]:
-    """Return a deep copy of *result* whose markdown carries ``<!--id-->`` markers.
+    """Return a deep copy of *result* whose markdown carries ``<!-- cu-anchor: id -->`` markers.
 
     ``pages[].spans`` and ``segments[].span`` are shifted so that the SDK's
     ``to_llm_input`` still slices pages and classification segments correctly.
@@ -269,7 +270,7 @@ def with_rich_markdown(result: Mapping[str, Any], level: str = DEFAULT_LEVEL) ->
 
 
 def strip_ids(markdown: str) -> str:
-    """Remove every ``<!--id-->`` marker (inverse of :func:`inject_ids`)."""
+    """Remove every ``<!-- cu-anchor: id -->`` marker (inverse of :func:`inject_ids`)."""
     return _MARKER_RE.sub("", markdown)
 
 
@@ -367,7 +368,7 @@ def resolve_ids(
         entry = entries.get(element_id)
         if entry is None:
             results.append({"id": element_id, "error": "unknown id",
-                            "hint": "check the id in the rich markdown (<!--id--> markers)"})
+                            "hint": "check the id in the markdown (<!-- cu-anchor: id --> markers)"})
             continue
         view = _element_view(element_id, entry, markdown, text_chars=text_chars)
         if around:
