@@ -1301,7 +1301,7 @@ def test_upgrade_on_windows_reports_helper_failure_exit_code(monkeypatch, tmp_pa
 
 
 def test_analyze_rejects_missing_literal_path():
-    res = _run("analyze", "https://example.com/a.pdf")
+    res = _run("analyze", "does-not-exist.pdf")
     assert res.exit_code != 0
     assert "does not exist" in _plain(res.output)
 
@@ -1680,12 +1680,19 @@ def test_analyze_usage_prints_inline_usage_to_stderr_without_changing_json(monke
 
 def test_analyze_usage_title_is_colored(monkeypatch):
     printed = []
-    monkeypatch.setattr(analyze_module.console, "print", printed.append)
+    monkeypatch.setattr(
+        analyze_module.console,
+        "print",
+        lambda value, **kwargs: printed.append((value, kwargs)),
+    )
     monkeypatch.setattr(analyze_module.console, "print_json", lambda **_kwargs: None)
 
     analyze_module._print_usage({}, input_ref="sample.pdf")
 
-    assert printed == ["\n", "[bold cyan]Usage:[/bold cyan] sample.pdf"]
+    assert printed == [
+        ("\n", {}),
+        ("[bold cyan]Usage:[/bold cyan] sample.pdf", {"soft_wrap": True}),
+    ]
 
 
 def test_analyze_usage_prints_lro_usage_for_each_batch_input(monkeypatch):
@@ -2412,6 +2419,45 @@ def test_check_az_subscription_resolves_override_without_mutating_default(monkey
         "json",
     ]]
     assert "set" not in calls[0]
+
+
+def test_check_az_subscription_rejects_missing_azure_cli(monkeypatch):
+    monkeypatch.setattr("cu_cli.commands.infra.shutil.which", lambda _name: None)
+
+    from cu_cli.commands.infra import _check_az_subscription
+
+    with pytest.raises(CuCliError, match="was not found on PATH") as exc_info:
+        _check_az_subscription()
+
+    assert "azcli" in (exc_info.value.hint or "")
+
+
+def test_check_az_subscription_reports_failed_login(monkeypatch):
+    monkeypatch.setattr("cu_cli.commands.infra.shutil.which", lambda _name: "/usr/bin/az")
+    monkeypatch.setattr(
+        "cu_cli.commands.infra.subprocess.run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="", stderr="login"),
+    )
+
+    from cu_cli.commands.infra import _check_az_subscription
+
+    with pytest.raises(CuCliError, match="Azure subscription is not accessible") as exc_info:
+        _check_az_subscription()
+
+    assert "az login" in (exc_info.value.hint or "")
+
+
+def test_check_az_subscription_names_inaccessible_selection(monkeypatch):
+    monkeypatch.setattr("cu_cli.commands.infra.shutil.which", lambda _name: "/usr/bin/az")
+    monkeypatch.setattr(
+        "cu_cli.commands.infra.subprocess.run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="", stderr="forbidden"),
+    )
+
+    from cu_cli.commands.infra import _check_az_subscription
+
+    with pytest.raises(CuCliError, match="Azure subscription 'Restricted' is not accessible"):
+        _check_az_subscription("Restricted")
 
 
 def test_check_az_subscription_rejects_incomplete_account_json(monkeypatch):

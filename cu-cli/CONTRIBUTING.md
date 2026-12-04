@@ -26,6 +26,58 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install -e ".[dev]"
 ```
 
+### Build and install the Azure CLI extension locally
+
+The extension depends on the shared core package. Build both wheels, then expose
+the core wheel to Azure CLI's package installer while installing the extension:
+
+```bash
+cd packages/core
+python -m build --wheel
+
+cd ../azure-cli-extension
+python -m build --wheel
+
+az extension remove --name content-understanding 2>/dev/null || true
+PIP_FIND_LINKS="$(pwd)/../core/dist" \
+	az extension add --source dist/content_understanding-*.whl --yes
+
+az cu --help
+```
+
+In PowerShell, set `$env:PIP_FIND_LINKS = (Resolve-Path ../core/dist)` before
+running `az extension add`.
+
+Before releasing the extension, validate the built wheels in a clean Azure CLI
+environment. This check installs only dependencies resolved from the wheels and
+loads the command group with `az cu --help`:
+
+```bash
+cd ../..
+bash scripts/validate_extension_wheel.sh \
+	packages/azure-cli-extension/dist/content_understanding-*.whl \
+	packages/core/dist/cu_cli_core-*.whl
+```
+
+Release validation runs this check against both the minimum supported Azure CLI
+version and the latest available version. To select one explicitly, set
+`AZURE_CLI_VERSION` to a version such as `2.75.0`, or to `latest`.
+
+Run the Azure CLI extensions linter before publishing. This clones clean,
+temporary copies of the Azure CLI `dev` branch and the extensions repository,
+then runs the same pinned `azdev` wheel linter used by their pipeline:
+
+```bash
+bash scripts/validate_extension_azdev.sh \
+	packages/azure-cli-extension/dist/content_understanding-*.whl \
+	packages/core/dist/cu_cli_core-*.whl \
+	packages/azure-cli-extension
+```
+
+The clean wheel installation and pinned `azdev` checks run automatically in
+both `.github/workflows/ci.yml` for pull requests and
+`.github/workflows/release.yml` before an extension artifact is published.
+
 ## Running checks
 
 ```bash

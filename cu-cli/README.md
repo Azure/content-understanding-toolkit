@@ -1,10 +1,28 @@
-# CU CLI
+# CU CLI [DEPRECATED]
+
+<a id="deprecation-warning"></a>
+
+> [!WARNING]
+> **Deprecated: migrate to `azd ai cu`.**
+>
+> This `cu-cli` and its associated Azure CLI extension (`az cu`) are deprecated and will no longer be maintained except for security fixes. **All other future updates will be delivered exclusively through `azd ai cu`**, the new Azure Developer CLI (`azd`) extension.
+>
+> **[Get started with the new CLI at aka.ms/cu-cli](https://aka.ms/cu-cli).**
+>
+> Benefits of moving to `azd ai cu`:
+> - **Faster command-line performance**, including cold starts and warm starts.
+> - **Still open source.**
+> - **Standard `azd env` support** to manage separate development, test, and production environments.
+> - **More new features are planned** for `azd ai cu`.
+>
+> The instructions below describe the deprecated CLI. For the new CLI and migration guidance, visit **[aka.ms/cu-cli](https://aka.ms/cu-cli)**.
 
 `cu` is the preview command-line interface for Azure Content Understanding in
 Foundry Tools. Use it to provision the required Microsoft Foundry resource,
 optionally deploy selected supported large language models (LLMs) and embeddings
 models, configure Content Understanding defaults, analyze local files, manage
-analyzers, and manage local configuration.
+analyzers, and manage local configuration. Analyze inputs can also be supplied
+as HTTPS or Azure Blob SAS URLs.
 
 > [!IMPORTANT]
 > CU CLI is in preview. Commands and package contracts may change before general
@@ -32,15 +50,19 @@ The Content Understanding documentation uses these terms:
   structured fields to extract.
 
 CU CLI lets you configure a Microsoft Foundry resource, select an analyzer,
-submit local files, and save analyzer results without calling the REST API
-directly.
+submit local files or HTTPS URLs, and save analyzer results without calling the
+REST API directly.
 
 Further reading:
 
 - [What is Content Understanding?](https://learn.microsoft.com/azure/ai-services/content-understanding/overview)
 - [Content Understanding terminology](https://learn.microsoft.com/azure/ai-services/content-understanding/glossary)
 
-## Install
+<a id="install"></a>
+
+## Install [DEPRECATED]
+
+> **[DEPRECATED]** These installation instructions are for the deprecated CU CLI, which will only receive security fixes. See the [deprecation warning at the beginning of this README](https://github.com/Azure/content-understanding-toolkit/blob/main/cu-cli/README.md#deprecation-warning) and migrate to [`azd ai cu`](https://aka.ms/cu-cli).
 
 Requirements:
 
@@ -62,6 +84,8 @@ cu-cli --help
 ```
 
 ## Connect to Microsoft Foundry and check setup
+
+> **[DEPRECATED]** These provisioning instructions are for the deprecated CU CLI, which will only receive security fixes. See the [deprecation warning at the beginning of this README](https://github.com/Azure/content-understanding-toolkit/blob/main/cu-cli/README.md#deprecation-warning) and migrate to [`azd ai cu`](https://aka.ms/cu-cli).
 
 You need a Microsoft Foundry resource endpoint. LLM-based prebuilt analyzers and
 custom analyzers also need supported LLM and embeddings deployments plus Content
@@ -93,6 +117,47 @@ The API key is redacted by `cu profile get` and `cu profile show`. `cu doctor`
 checks the API version, endpoint, authentication, service connectivity, and
 Content Understanding defaults. It exits nonzero when a required check fails,
 so it can serve as a readiness gate.
+
+## Use `cu` and `az cu` interchangeably
+
+The standalone CU CLI and the Azure CLI extension are two frontends over the
+same `cu-cli-core` operations. Install either frontend, or install both and move
+between them for the same analyzer, analysis, defaults, profile, diagnostics,
+and infrastructure-generation workflows.
+
+Both frontends read and write the same `[cu]` profile settings in the active
+Azure CLI configuration file (`~/.azure/config` by default, or the file under
+`AZURE_CONFIG_DIR`). An endpoint, API version, default analyzer, active profile,
+or model-deployment mapping saved with one frontend is immediately available to
+the other. For example:
+
+```bash
+# Save the endpoint with the standalone frontend.
+cu profile set endpoint https://<resource-name>.services.ai.azure.com/
+
+# Use the same default profile with the Azure CLI extension.
+az cu analyzer list --output table
+
+# Change the default analyzer with the Azure CLI extension.
+az cu profile set --key default_analyzer --value prebuilt-layout
+
+# Use that setting with the standalone frontend.
+cu analyze ./document.pdf
+```
+
+The command names and capabilities overlap, but frontend conventions differ:
+
+| Standalone CU CLI | Azure CLI extension |
+| --- | --- |
+| Starts commands with `cu` (`cu-cli` on macOS). | Starts commands with `az cu`. |
+| Supports standalone positional shortcuts and Rich/JSON output options. | Uses explicit options plus global Azure CLI `--output`, `--query`, and `--subscription`. |
+| Uses the profile's `auth_mode` and can use a saved API key. | Always uses the active `az login` identity; shared API keys and `auth_mode` do not override Azure CLI host authentication. |
+
+Run `cu <command> --help` or `az cu <command> --help` when translating a command
+between frontends. Profile values are shared; authentication sessions are not,
+so sign in with `az login` before using `az cu`. For Azure CLI-specific
+installation and command examples, see the
+[Azure Content Understanding extension README](https://github.com/Azure/content-understanding-toolkit/blob/main/cu-cli/packages/azure-cli-extension/README.md).
 
 ## Supported Content Understanding API versions
 
@@ -141,6 +206,23 @@ model or embeddings model. `-a` is the short form of `--analyzer`:
 # Generate Markdown from the analyzer result with the CU SDK's to_llm_input().
 cu analyze ./document.pdf -a prebuilt-layout
 ```
+
+Analyze a remote file with `--url` without downloading it through the CLI.
+Quote URLs that contain SAS query parameters so the shell preserves `&` characters:
+
+```bash
+cu analyze --url "https://storage.example.net/container/video.mp4?sv=<version>&sp=r&sig=<signature>" \
+  --analyzer prebuilt-videoSearch
+```
+
+Repeat `--url` for multiple URLs and specify `--output-dir` for their results.
+`--url` cannot be combined with positional inputs, `--file`, or `--source`.
+Positional URLs remain available as a standalone shortcut.
+
+Remote inputs require HTTPS. Use a short-lived, read-only SAS and avoid placing
+production SAS URLs in shared shell history. CU CLI removes URL query strings
+from its status output and reports, while sending the original URL to Content
+Understanding unchanged.
 
 Markdown generated by the Content Understanding SDK's `to_llm_input()` helper is
 the default output format. The helper formats field extraction results as
@@ -249,7 +331,7 @@ Further reading:
 
 | Command | Purpose |
 | --- | --- |
-| `cu analyze` | Analyze local files and return analyzer results. |
+| `cu analyze` | Analyze local files or HTTPS URLs and return analyzer results. |
 | `cu analyzer` | List, show, create, copy, delete, and test analyzers; create and validate local analyzer schemas. |
 | `cu defaults` | Read or configure Content Understanding defaults that map models to deployments. |
 | `cu profile` | Manage local CU CLI endpoint, authentication, API, and model settings. |
@@ -265,7 +347,11 @@ cu analyzer copy --help
 cu infra generate --help
 ```
 
-## CU CLI usage guide
+<a id="cu-cli-usage-guide"></a>
+
+## CU CLI usage guide [DEPRECATED]
+
+> **[DEPRECATED]** This usage guide is for the deprecated CU CLI, which will only receive security fixes. See the [deprecation warning at the beginning of this README](https://github.com/Azure/content-understanding-toolkit/blob/main/cu-cli/README.md#deprecation-warning) and migrate to [`azd ai cu`](https://aka.ms/cu-cli).
 
 Use this README for installation, resource connection, and the first successful
 analysis. For Azure provisioning, see the
