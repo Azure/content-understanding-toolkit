@@ -317,9 +317,9 @@ cu analyze ./document.pdf --analyzer prebuilt-layout
 ```
 
 By default, CU CLI formats the analyzer result as Markdown with the Content
-Understanding SDK's `to_llm_input()` helper. Use `--json` for the complete
-analyzer result as JSON or `--llm-input` to select the default Markdown view
-explicitly.
+Understanding SDK's `to_llm_input()` helper. Use `--format json` for the complete
+analyzer result as JSON, or `--format both` to write the Markdown and the JSON
+from one call.
 
 Use the CU CLI profile's default analyzer:
 
@@ -354,7 +354,7 @@ SAS token. Quote the complete URL so the shell does not interpret `&` characters
 ```bash
 cu analyze --url "https://<storage-account>.blob.core.windows.net/<container>/<blob>?<sas-token>" \
   --analyzer prebuilt-videoSearch \
-  --json
+  --format json
 ```
 
 Only absolute HTTPS URLs are accepted, and the service URL limit is 8,192
@@ -444,7 +444,7 @@ These single-file examples show the terminal and file-output forms:
 cu analyze ./invoice.pdf --analyzer prebuilt-layout
 
 # Print the complete structured result as JSON to the terminal.
-cu analyze ./invoice.pdf --analyzer prebuilt-layout --json
+cu analyze ./invoice.pdf --analyzer prebuilt-layout --format json
 
 # Save Markdown instead of printing it; parent directories are created.
 cu analyze ./invoice.pdf --analyzer prebuilt-layout \
@@ -452,12 +452,12 @@ cu analyze ./invoice.pdf --analyzer prebuilt-layout \
 
 # Save structured JSON instead of printing it.
 cu analyze ./invoice.pdf --analyzer prebuilt-layout \
-  --json --output-file ./results/invoice.json
+  --format json --output-file ./results/invoice.json
 ```
 
-Markdown is the default output view. Use `--json` when you need the complete
-service result. If analysis succeeds but the Markdown view has no displayable
-content, CU CLI recommends `--json`.
+Markdown is the default output view. Use `--format json` when you need the complete
+service result, or `--format both` for both files from one call. If analysis succeeds
+but the Markdown view has no displayable content, CU CLI recommends `--format json`.
 
 ### Preview and run a batch safely
 
@@ -513,7 +513,10 @@ cu analyze ./documents \
 
 Useful options include:
 
-- `--json` for the complete analyzer result as JSON.
+- `--format json` for the complete analyzer result as JSON, `--format both` for
+  Markdown and JSON from one call.
+- `--anchor-level coarse|paragraph` for `<!-- cu-anchor: p3 -->` anchors that
+  `cu resolve` maps back to page and bounding box.
 - `--concurrency` or `-j` for the number of concurrent batch **jobs**. The
   default is `4`; the supported range is `1` through `32`.
 - `--time` to print CU service and total command elapsed time.
@@ -626,7 +629,7 @@ intentionally want to replace the selected report.
 
 `cu analyzer test` summarizes whether fields and confidence values were
 returned. It isn't an accuracy benchmark and doesn't compare results with
-labeled ground truth. Use `cu analyze --analyzer invoice_v1 --json` when you
+labeled ground truth. Use `cu analyze --analyzer invoice_v1 --format json` when you
 need the complete analyzer result.
 
 ### Copy across resources
