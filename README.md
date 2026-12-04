@@ -6,8 +6,10 @@ The **Azure Content Understanding Toolkit** is a set of tools that ease integrat
 into structured output. Prebuilt analyzers (invoices, contracts, tax forms, call recordings, …)
 or a custom field schema define what comes out: LLM-ready markdown, or JSON fields with
 confidence scores grounded to the source (page + bounding box). For documents it also returns
-the layout and hierarchy — sections, paragraphs, tables, figures with their positions — and
-generative descriptions of figures and charts, so the whole content of a page is usable as text.*
+the layout and hierarchy — sections, paragraphs, tables, figures with their positions. Using a
+generative model, it writes natural-language descriptions of figures, diagrams, images and
+illustrations, converts charts to Chart.js and diagrams to Mermaid, and extracts the text,
+captions and footnotes inside them — so even the visual content of a page is usable as text.*
 
 > [!WARNING]
 > **CU CLI and `az cu` are deprecated.** The standalone `cu-cli` and its associated Azure CLI extension (`az cu`) will no longer be maintained except for security fixes. All other future updates will be delivered exclusively through `azd ai cu`, the new Azure Developer CLI (`azd`) extension.
