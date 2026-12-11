@@ -17,6 +17,8 @@
 ### Bugs Fixed
 
 - `cu analyze` refuses an `--output-file` or `--output-dir` that would overwrite one of its local input files, including the `.md` file written by `--format both`.
+- `cu analyze` detects output paths that are directories before starting analysis,
+  including Markdown outputs inferred by `--format both`.
 
 ### Other Changes
 

@@ -313,11 +313,25 @@ def _reject_source_overwrite(
 def _preflight_output_writes(
     jobs: list[AnalyzeJob],
     *,
+    both: bool,
+    md_path: Path | None,
     report_path: Path | None,
 ) -> None:
-    output_paths = [job.out_path for job in jobs if job.out_path is not None]
+    output_paths = [
+        path
+        for job in jobs
+        for path in _outputs_of(job, both, md_path)
+    ]
     if report_path is not None:
         output_paths.append(report_path)
+
+    for path in output_paths:
+        if path.exists() and path.is_dir():
+            raise CuCliError(
+                f"Output path is a directory: {path}",
+                hint="choose a file path for the output.",
+                exit_code=VALIDATION_FAILURE,
+            )
 
     directories = {path.parent.resolve(strict=False) for path in output_paths}
     for directory in sorted(directories, key=str):
@@ -689,7 +703,7 @@ def cmd_analyze(
         _print_dry_run(execution_plan, analyzer_id=effective_analyzer)
         return
 
-    _preflight_output_writes(jobs, report_path=report_path)
+    _preflight_output_writes(jobs, both=both, md_path=md_path, report_path=report_path)
     client = build_client(profile, endpoint_override=endpoint, api_key_override=api_key,
                           api_version_override=api_version,
                           auth_mode_override=auth_mode)

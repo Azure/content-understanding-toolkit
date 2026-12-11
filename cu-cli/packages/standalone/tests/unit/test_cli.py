@@ -1445,6 +1445,28 @@ def test_analyze_refuses_to_overwrite_an_input_file(monkeypatch):
     assert Path("notes.md").read_text(encoding="utf-8") == "original"
 
 
+def test_analyze_preflights_every_output_path_before_calling_service(monkeypatch):
+    calls: list[str] = []
+    monkeypatch.setattr("cu_cli.commands.analyze.build_client", lambda *_a, **_k: object())
+    monkeypatch.setattr("cu_cli.commands.analyze._run_one",
+                        lambda _c, job: (calls.append(job.input_ref), (job, {}))[1])
+    Path("doc.pdf").write_bytes(b"x")
+    Path("markdown.md").mkdir()
+    Path("out/doc.pdf.result.md").mkdir(parents=True)
+
+    cases = [
+        ("--format", "both", "--output-file", "markdown"),
+        ("--format", "both", "--output-dir", "out"),
+    ]
+    for extra in cases:
+        res = _run("analyze", "doc.pdf", *extra, "--on-existing", "reanalyze")
+        assert res.exit_code == 2 and "Output path is a directory" in _plain(res.output), extra
+
+    assert calls == []
+    assert not Path("markdown.json").exists()
+    assert not Path("out/doc.pdf.result.json").exists()
+
+
 def test_analyze_both_keeps_dotted_names_and_delay_delete_skips_delete(monkeypatch):
     from cu_cli_core.analysis import AnalyzeResponse
 
