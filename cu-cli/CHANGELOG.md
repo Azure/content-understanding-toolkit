@@ -1,6 +1,6 @@
 # Release History
 
-## Unreleased
+## 0.1.0b4 (2026-12-11)
 
 ### Features Added
 
@@ -14,6 +14,14 @@
 ### Breaking Changes
 
 - `cu analyze` no longer accepts `--json` or `--llm-input`; use `--format json` or `--format md`.
+
+### Bugs Fixed
+
+- `cu analyze` refuses an `--output-file` or `--output-dir` that would overwrite one of its local input files, including the `.md` file written by `--format both`.
+
+### Other Changes
+
+- Requires `cu-cli-core>=0.1.0b4`.
 
 ## 0.1.0b3 (2026-09-14)
 

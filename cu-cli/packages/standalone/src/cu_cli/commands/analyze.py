@@ -289,6 +289,27 @@ def _validate_report_path(
                 )
 
 
+def _reject_source_overwrite(
+    input_plan: InputPlan, jobs: list[AnalyzeJob], *, both: bool, md_path: Path | None,
+) -> None:
+    """Refuse any planned output that is one of the local input files."""
+    sources = [item.path for item in input_plan.inputs
+               if not item.is_remote and item.path is not None and item.path.exists()]
+    if not sources:
+        return
+    for out in (out for job in jobs for out in _outputs_of(job, both, md_path)):
+        if not out.exists():
+            continue
+        for source in sources:
+            if out.samefile(source):
+                raise CuCliError(
+                    f"output would overwrite the input file: {out}",
+                    hint="choose a different --output-file or --output-dir; "
+                         "inputs are never overwritten.",
+                    exit_code=VALIDATION_FAILURE,
+                )
+
+
 def _preflight_output_writes(
     jobs: list[AnalyzeJob],
     *,
@@ -610,6 +631,7 @@ def cmd_analyze(
 
     skipped: list[Path] = []
     if not to_stdout:
+        _reject_source_overwrite(input_plan, jobs, both=both, md_path=md_path)
         if not dry_run:
             _validate_report_path(report_path, jobs, both=both, md_path=md_path)
         existing = [j for j in jobs if any(p.exists() for p in _outputs_of(j, both, md_path))]

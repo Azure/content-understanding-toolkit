@@ -1426,6 +1426,25 @@ def test_render_refuses_to_overwrite_its_input_json():
     assert Path("r.json").read_text(encoding="utf-8") == original
 
 
+def test_analyze_refuses_to_overwrite_an_input_file(monkeypatch):
+    calls: list[str] = []
+    monkeypatch.setattr("cu_cli.commands.analyze.build_client", lambda *_a, **_k: object())
+    monkeypatch.setattr("cu_cli.commands.analyze._run_one",
+                        lambda _c, job: (calls.append(job.input_ref), (job, {}))[1])
+    Path("notes.md").write_text("original", encoding="utf-8")
+    Path("link.md").symlink_to("notes.md")
+    cases = [
+        ("--format", "both", "--output-file", "notes"),
+        ("--output-file", "notes.md"),
+        ("--output-file", "link.md"),
+    ]
+    for extra in cases:
+        res = _run("analyze", "notes.md", *extra, "--on-existing", "reanalyze")
+        assert res.exit_code == 2 and "overwrite the input" in _plain(res.output), extra
+    assert calls == []
+    assert Path("notes.md").read_text(encoding="utf-8") == "original"
+
+
 def test_analyze_both_keeps_dotted_names_and_delay_delete_skips_delete(monkeypatch):
     from cu_cli_core.analysis import AnalyzeResponse
 
