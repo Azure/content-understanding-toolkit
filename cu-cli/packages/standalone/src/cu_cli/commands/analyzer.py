@@ -1334,7 +1334,7 @@ def cmd_test(
     show_runtime_context,
     show_calling_time,
 ) -> None:
-    from .analyze import _print_discovery, _run_one
+    from .analyze import _print_discovery, _run_one, _unpack
     from cu_cli_core.contracts import InputOrigin
     from cu_cli_core.input_planning import plan_inputs
 
@@ -1408,7 +1408,7 @@ def cmd_test(
             client,
             request,
             input_plan=input_plan,
-            run=lambda c, j: _run_one(c, j)[1],
+            run=lambda c, j: _unpack(_run_one(c, j)[1])[0],
         )
     any_failed = report["summary"]["samplesFailed"] > 0
 

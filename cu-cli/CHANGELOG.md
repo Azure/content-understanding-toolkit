@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Features Added
+
+- `cu analyze` no longer requires a configured analyzer: without `--analyzer` it uses `CU_DEFAULT_ANALYZER`, the profile `default_analyzer`, or a default by file type (`prebuilt-documentSearch` for documents, `prebuilt-imageSearch` / `-audioSearch` / `-videoSearch` otherwise).
+- `--anchor-level page|coarse|paragraph` (default `page`, no anchors) adds `<!-- cu-anchor: s3 -->` anchors before sections, tables and figures (`coarse`) and also before paragraphs outside tables and figures (`paragraph`; those are cited through the table or figure anchor). Removing the anchors yields the default Markdown.
+- `--format md|json|both` selects the view. `--format both --output-file NAME` writes `NAME.md` and `NAME.json` from one service call; with `--output-dir` every input gets both `.result.md` and `.result.json`. Written file paths are printed to stdout, one per line.
+- Added `cu resolve RESULT.json ID... [--around N]` to turn anchors into page, bounding box, text and neighbouring blocks without a service call.
+- Added `cu render RESULT.json [--anchor-level LEVEL]` to re-create the Markdown from a saved JSON result without a service call.
+- The analysis result is deleted on the service once all output files are written. If the delete fails, a warning names the operation id; if writing fails, the result is kept (24 hours) and its operation id reported. `--delay-delete` skips the delete and leaves the result to expire on the service after 24 hours.
+
+### Breaking Changes
+
+- `cu analyze` no longer accepts `--json` or `--llm-input`; use `--format json` or `--format md`.
+
 ## 0.1.0b3 (2026-09-14)
 
 ### Bugs Fixed

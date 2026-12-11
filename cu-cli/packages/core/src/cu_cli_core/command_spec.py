@@ -288,12 +288,37 @@ ANALYZE = CommandSpec(
             parser_name="llm_input",
             help="Return the analyzer result formatted as generative AI model input.",
             value_type=ArgumentValueType.BOOLEAN,
+            classification=SurfaceClassification.AZURE_ONLY,  # cu uses --format md
         ),
         ArgumentSpec(
-            "--json",
-            field="json",
-            parser_name="json_output",
-            help="Emit the complete analyzer result as JSON.",
+            "--format",
+            field="format",
+            parser_name="output_format",
+            help="View of the result to emit: md (LLM-ready Markdown, the default), "
+                 "json (the complete result with page and bounding box of every element), "
+                 "or both (writes NAME.md and NAME.json from one call; needs "
+                 "--output-file NAME or --output-dir).",
+            choices=("md", "json", "both"),
+            classification=SurfaceClassification.FRONTEND_PRESENTATION,
+        ),
+        ArgumentSpec(
+            "--anchor-level",
+            field="anchor_level",
+            parser_name="anchor_level",
+            help="Anchors in the Markdown that `cu resolve` maps back to page and bounding box: "
+                 "page (page markers only, the default), coarse (adds <!-- cu-anchor: s1 --> on "
+                 "sections, tables and figures) or paragraph (also on paragraphs outside tables and "
+                 "figures; those are cited through their table or figure anchor).",
+            choices=("page", "coarse", "paragraph"),
+            default="page",
+            classification=SurfaceClassification.FRONTEND_PRESENTATION,
+        ),
+        ArgumentSpec(
+            "--delay-delete",
+            field="delay_delete",
+            parser_name="delay_delete",
+            help="Do not delete the analysis result on the service after the output is written; "
+                 "the service deletes it after 24 hours. The operation id stays in the JSON.",
             value_type=ArgumentValueType.BOOLEAN,
             classification=SurfaceClassification.FRONTEND_PRESENTATION,
         ),

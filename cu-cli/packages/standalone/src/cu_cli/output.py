@@ -4,7 +4,7 @@
 """Output helpers: JSON / markdown / pretty tables.
 
 ``console`` is routed to stderr so the stdout pipe contract for
-``cu analyze ... --json | jq`` is never broken by status output. Data
+``cu analyze ... --format json | jq`` is never broken by status output. Data
 payloads use ``sys.stdout.write`` / explicit file writes, or ``result_console``
 for Rich-rendered result content (e.g. ``cu profile list`` / ``cu profile show``)
 that still needs to be redirectable/pipeable via stdout.
@@ -16,7 +16,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from cu_cli_core.serialization import render_llm_input, to_plain_value
 from rich.console import Console
@@ -123,16 +123,22 @@ def dump_json(
             raise
 
 
-def render_markdown(result: Any) -> str:
+def render_markdown(result: Any, level: str = "page") -> str:
     """Render an analysis result as LLM-friendly markdown via SDK helper only."""
+    if isinstance(result, Mapping):  # raw service JSON (possibly the {id, result} envelope)
+        from cu_cli_core.rich_markdown import unwrap_result, with_rich_markdown
+
+        result = unwrap_result(result)
+        if level != "page":
+            result = with_rich_markdown(result, level)
     rendered = render_llm_input(result)
     if not isinstance(rendered, str) or not rendered.strip():
         raise EmptyMarkdownOutputError("to_llm_input() returned empty markdown output.")
     return rendered
 
 
-def dump_markdown(result: Any, out: "Path | None" = None) -> None:
-    body = render_markdown(result)
+def dump_markdown(result: Any, out: "Path | None" = None, level: str = "page") -> None:
+    body = render_markdown(result, level)
     if out is None:
         sys.stdout.write(body)
         if not body.endswith("\n"):

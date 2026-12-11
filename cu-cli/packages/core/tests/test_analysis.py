@@ -36,6 +36,7 @@ from cu_cli_core.analysis import (
     analyze_url_inline_with_usage,
     analyze_url_with_usage,
     dedupe_same_file,
+    delete_analysis_result,
     disambiguate_collisions,
     plan_jobs,
 )
@@ -46,6 +47,8 @@ pytestmark = pytest.mark.unit
 
 
 class _FakePoller:
+    operation_id = "operation-id"
+
     def __init__(self, result):
         self._result = result
         self.usage = {"documentPagesStandard": 1}
@@ -158,6 +161,31 @@ def test_analyze_bytes_and_one_use_the_client(tmp_path):
     f.write_bytes(b"%PDF-1.4 hello")
     job = AnalyzeJob(input_ref=str(f), analyzer_id="prebuilt-invoice")
     assert analyze_one(client, job)["analyzer_id"] == "prebuilt-invoice"
+
+
+class _DeletingClient(_FakeClient):
+    def __init__(self, *, fail_delete: bool = False):
+        super().__init__()
+        self.deleted: list[str] = []
+        self._fail_delete = fail_delete
+
+    def delete_result(self, operation_id):
+        if self._fail_delete:
+            raise RuntimeError("403 forbidden")
+        self.deleted.append(operation_id)
+
+
+def test_analyze_bytes_returns_operation_id_and_never_deletes_itself():
+    client = _DeletingClient()
+    response = analyze_bytes_with_usage(client, "prebuilt-layout", b"abc", raw_json=True)
+    assert response.operation_id == "operation-id"
+    assert client.deleted == []  # the caller deletes once its outputs are written
+
+
+def test_delete_analysis_result_reports_failure_instead_of_raising():
+    assert delete_analysis_result(_DeletingClient(), "op") is True
+    assert delete_analysis_result(_DeletingClient(fail_delete=True), "op") is False
+    assert delete_analysis_result(_DeletingClient(), None) is None
 
 
 def test_analyze_bytes_and_one_inline_use_the_synchronous_client_method(tmp_path):

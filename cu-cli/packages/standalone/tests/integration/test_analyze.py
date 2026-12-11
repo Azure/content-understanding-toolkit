@@ -65,7 +65,7 @@ def test_scenario_1_analyze_directory_writes_result_files(cloud_project):
             "prebuilt-layout",
             "--output-dir",
             "out",
-            "--json",
+            "--format", "json",
         )
     assert res.exit_code == 0, res.output
     # Paths under --output-dir are relative to the selected source directory.
@@ -78,7 +78,7 @@ def test_scenario_3_analyze_prebuilt_invoice_json(cloud_project):
     _copy_sample()
     with use_cassette("analyze_prebuilt_invoice_json"):
         res = _run("analyze", "sample_invoice.pdf",
-                   "--analyzer", "prebuilt-invoice", "--json")
+                   "--analyzer", "prebuilt-invoice", "--format", "json")
     assert res.exit_code == 0, res.output
     payload = json.loads(res.output[res.output.find("{"):])
     assert payload["status"] == "Succeeded"

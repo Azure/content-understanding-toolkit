@@ -30,14 +30,15 @@ from cu_cli_core.analysis import (
     AnalyzeJob,
     AnalyzeOutcome,
     AnalyzeResponse,
-    analyze_one,
     analyze_one_inline,
     analyze_one_inline_with_usage,
     analyze_one_with_usage,
+    delete_analysis_result,
 )
 from cu_cli_core.input_planning import redact_input_reference, redact_sensitive_urls
 from cu_cli_core.reporting import build_analysis_report
 from ..errors import CuCliError, _format_service_error, friendly_errors
+from ..modality import default_analyzer_for
 from ..exit_codes import GENERIC_ERROR, VALIDATION_FAILURE
 from ..output import (
     EmptyMarkdownOutputError,
@@ -62,7 +63,7 @@ def _run_one(client, job: AnalyzeJob):
     so callers that want the originating job alongside the result get the
     familiar ``(job, result)`` tuple. All real work lives in ``core``.
     """
-    return job, analyze_one(client, job)
+    return job, analyze_one_with_usage(client, job)
 
 
 def _run_one_inline(client, job: AnalyzeJob):
@@ -163,12 +164,18 @@ def _redact_remote_result(result, *, input_url: str):
     return redacted
 
 
-def _render_remote_markdown(result, *, input_url: str) -> str:
-    return render_markdown(_redact_remote_result(result, input_url=input_url))
+def _render_remote_markdown(result, *, input_url: str, level: str = "page") -> str:
+    return render_markdown(_redact_remote_result(result, input_url=input_url), level)
 
 
-def _write_markdown_stdout(result, *, input_url: str) -> None:
-    body = _render_remote_markdown(result, input_url=input_url)
+def _markdown_for(job, result, level: str) -> str:
+    if job.input_url is not None:
+        return _render_remote_markdown(result, input_url=job.input_url, level=level)
+    return render_markdown(result, level)
+
+
+def _write_markdown_stdout(result, *, input_url: str, level: str = "page") -> None:
+    body = _render_remote_markdown(result, input_url=input_url, level=level)
     sys.stdout.write(body)
     if not body.endswith("\n"):
         sys.stdout.write("\n")
@@ -200,7 +207,7 @@ def _friendly_analyze_error(exc: BaseException, *, remote: bool = False) -> str:
     ):
         return (
             "Analysis succeeded, but the Markdown view was empty. "
-            "Retry with --json to inspect the complete result."
+            "Retry with --format json to inspect the complete result."
         )
     if isinstance(exc, HttpResponseError):
         message = _format_service_error(exc)
@@ -213,6 +220,36 @@ def _friendly_analyze_error(exc: BaseException, *, remote: bool = False) -> str:
             )
         return redact_sensitive_urls(message)
     return redact_sensitive_urls(msg)
+
+
+def _md_sibling(json_path: Path) -> Path:
+    """``x.result.json`` -> ``x.result.md``; ``x.json`` -> ``x.md``."""
+    return json_path.with_suffix(".md")
+
+
+def _outputs_of(job: AnalyzeJob, both: bool, md_path: Path | None = None) -> list[Path]:
+    """Every file *job* writes: with ``--format both`` the .json and its .md sibling."""
+    if job.out_path is None:
+        return []
+    if not both:
+        return [job.out_path]
+    return [job.out_path, md_path or _md_sibling(job.out_path)]
+
+
+def _unpack(response) -> tuple[object, str | None]:
+    """``(result, operation_id)`` from an AnalyzeResponse or a bare result."""
+    if isinstance(response, AnalyzeResponse):
+        return response.result, response.operation_id
+    return response, None
+
+
+def _delete_remote(client, operation_id: str | None, input_ref: str) -> None:
+    """Delete the stored result on the service; outputs must already be written."""
+    if delete_analysis_result(client, operation_id) is False:
+        console.print(
+            f"[yellow]Warning:[/yellow] could not delete the result of {_esc(input_ref)} "
+            f"on the service (operation id {operation_id}); it expires after 24 hours."
+        )
 
 
 def _resolve_on_exists(explicit: str | None) -> ExistingResultPolicy:
@@ -231,24 +268,25 @@ def _resolve_on_exists(explicit: str | None) -> ExistingResultPolicy:
     return ExistingResultPolicy(raw)
 
 
-def _validate_report_path(report_path: Path | None, jobs: list[AnalyzeJob]) -> None:
+def _validate_report_path(
+    report_path: Path | None, jobs: list[AnalyzeJob], *, both: bool = False,
+    md_path: Path | None = None,
+) -> None:
     """Reject a report path that would overwrite a finalized analysis result."""
     if report_path is None:
         return
     resolved_report_path = report_path.resolve(strict=False)
     for job in jobs:
-        if (
-            job.out_path is not None
-            and job.out_path.resolve(strict=False) == resolved_report_path
-        ):
-            raise CuCliError(
-                f"--report-file conflicts with an analysis result file: {report_path}",
-                hint=(
-                    "choose a different --report-file path; planned result path: "
-                    f"{job.out_path}."
-                ),
-                exit_code=VALIDATION_FAILURE,
-            )
+        for out in _outputs_of(job, both, md_path):
+            if out.resolve(strict=False) == resolved_report_path:
+                raise CuCliError(
+                    f"--report-file conflicts with an analysis result file: {report_path}",
+                    hint=(
+                        "choose a different --report-file path; planned result path: "
+                        f"{out}."
+                    ),
+                    exit_code=VALIDATION_FAILURE,
+                )
 
 
 def _preflight_output_writes(
@@ -401,7 +439,7 @@ def _print_dry_run(plan: ExecutionPlan, *, analyzer_id: str) -> None:
                       "analyzer.[/white]\n\n"
                       "[bold green]cu analyze[/bold green] [bold yellow]FILE[/bold yellow] "
                       "[bold cyan]-a[/bold cyan] [bold magenta]prebuilt-invoice[/bold magenta] "
-                      "[bold cyan]--json[/bold cyan]\n\n"
+                      "[bold cyan]--format json[/bold cyan]\n\n"
                       "[white]\u00a0\u00a0Extract invoice fields as JSON.[/white]\n\n"
                       "[bold green]cu analyze[/bold green] "
                       "[bold cyan]--url[/bold cyan] "
@@ -436,8 +474,9 @@ def cmd_analyze(
     analyzer_id,
     out_dir,
     output_file,
-    llm_input,
-    json_output,
+    output_format,
+    anchor_level,
+    delay_delete,
     report_path,
     concurrency,
     on_existing,
@@ -455,6 +494,22 @@ def cmd_analyze(
     from cu_cli_core.contracts import ExistingResultPolicy, InputOrigin, ResultView
     from cu_cli_core.input_planning import plan_inputs, plan_outputs
 
+    both = output_format == "both"
+    json_output = output_format in ("json", "both")
+    if both and output_file is None and out_dir is None:
+        raise CuCliError(
+            "--format both needs a destination.",
+            hint="add --output-file NAME (writes NAME.md and NAME.json) or --output-dir DIR.",
+            exit_code=VALIDATION_FAILURE,
+        )
+    md_path: Path | None = None
+    if both and output_file is not None:  # NAME -> NAME.json (primary) + NAME.md
+        stem = Path(output_file)
+        if stem.suffix.lower() in (".json", ".md"):
+            stem = stem.with_suffix("")
+        # append, not with_suffix: "invoice.v2" must stay "invoice.v2.json"/"invoice.v2.md"
+        output_file, md_path = stem.with_name(stem.name + ".json"), stem.with_name(stem.name + ".md")
+
     try:
         request = build_request(
             ANALYZE,
@@ -468,8 +523,9 @@ def cmd_analyze(
                 "analyzer_id": analyzer_id,
                 "inline": inline,
                 "show_usage": show_usage,
-                "llm_input": llm_input,
-                "json_output": json_output,
+                "output_format": output_format,
+                "anchor_level": anchor_level,
+                "delay_delete": delay_delete,
                 "output_file": output_file,
                 "out_dir": out_dir,
                 "on_existing": on_existing,
@@ -487,11 +543,6 @@ def cmd_analyze(
     if dry_run and assume_yes:
         raise CuCliError(
             "--dry-run and --yes cannot be combined.",
-            exit_code=VALIDATION_FAILURE,
-        )
-    if llm_input and json_output:
-        raise CuCliError(
-            "--llm-input and --json cannot be combined.",
             exit_code=VALIDATION_FAILURE,
         )
     if not dry_run and report_path is not None and report_path.exists():
@@ -520,14 +571,6 @@ def cmd_analyze(
         dry_run=dry_run,
     )
     profile = Profile.load(profile_name=profile_name)
-    effective_analyzer = request.analyzer or profile.default_analyzer
-    if not effective_analyzer:
-        raise CuCliError(
-            "no analyzer was specified and no default_analyzer is configured.",
-            hint="pass --analyzer ANALYZER_ID or run "
-                 "`cu profile set default_analyzer ANALYZER_ID`.",
-            exit_code=VALIDATION_FAILURE,
-        )
     skipped_report = [
         {
             "input": str(item.path),
@@ -542,12 +585,18 @@ def cmd_analyze(
         AnalyzeJob(
             input_ref=redact_input_reference(output.source.reference),
             input_url=output.source.url,
-            analyzer_id=effective_analyzer,
+            analyzer_id=default_analyzer_for(
+                output.source.relative_path,
+                explicit=request.analyzer,
+                profile_default=profile.default_analyzer,
+            ),
             out_path=output.path,
             output_format=fmt,
         )
         for output in execution_plan.outputs
     ]
+    analyzers = sorted({job.analyzer_id for job in jobs})
+    effective_analyzer = analyzers[0] if len(analyzers) == 1 else "by file type: " + ", ".join(analyzers)
     to_stdout = len(jobs) == 1 and jobs[0].out_path is None
 
     effective_api_version = ensure_supported(api_version or profile.api_version)
@@ -562,8 +611,8 @@ def cmd_analyze(
     skipped: list[Path] = []
     if not to_stdout:
         if not dry_run:
-            _validate_report_path(report_path, jobs)
-        existing = [j for j in jobs if j.out_path is not None and j.out_path.exists()]
+            _validate_report_path(report_path, jobs, both=both, md_path=md_path)
+        existing = [j for j in jobs if any(p.exists() for p in _outputs_of(j, both, md_path))]
         if dry_run:
             _print_dry_run(execution_plan, analyzer_id=effective_analyzer)
             return
@@ -577,7 +626,7 @@ def cmd_analyze(
                     exit_code=VALIDATION_FAILURE,
                 )
             if policy is ExistingResultPolicy.SKIP:
-                skipped = [j.out_path for j in existing if j.out_path is not None]
+                skipped = [p for j in existing for p in _outputs_of(j, both, md_path)]
                 for j in existing:
                     skipped_report.append({
                         "input": j.input_ref,
@@ -659,11 +708,7 @@ def cmd_analyze(
                 _friendly_analyze_error(failure, remote=job.input_url is not None)
             ) from failure
         response = batch_result.successes[0].result
-        if show_usage:
-            assert isinstance(response, AnalyzeResponse)
-            result = response.result
-        else:
-            result = response
+        result, operation_id = _unpack(response)
         if fmt == "json":
             dump_json(
                 _redact_remote_result(result, input_url=job.input_url)
@@ -672,9 +717,9 @@ def cmd_analyze(
         else:
             try:
                 if job.input_url is not None:
-                    _write_markdown_stdout(result, input_url=job.input_url)
+                    _write_markdown_stdout(result, input_url=job.input_url, level=anchor_level)
                 else:
-                    dump_markdown(result)
+                    dump_markdown(result, level=anchor_level)
             except EmptyMarkdownOutputError as exc:
                 error = _friendly_analyze_error(exc, remote=job.input_url is not None)
                 if report_path is not None:
@@ -693,6 +738,8 @@ def cmd_analyze(
                     )
                     console.print(f"[dim]report:[/dim] wrote {report_path}")
                 raise CuCliError(error) from exc
+        if not delay_delete:
+            _delete_remote(client, operation_id, job.input_ref)
         if report_path is not None:
             _write_analyze_report(
                 report_path, analyzer_id=effective_analyzer, fmt=fmt,
@@ -725,38 +772,38 @@ def cmd_analyze(
             results_report.append({"input": job.input_ref, "status": "failed",
                                    "analyzer": job.analyzer_id, "error": err})
             return
+        result, operation_id = _unpack(outcome.result)
+        if show_usage:
+            assert isinstance(outcome.result, AnalyzeResponse)
+            usage_results.append((job.input_ref, outcome.result.usage))
         try:
             assert job.out_path is not None
-            if show_usage:
-                assert isinstance(outcome.result, AnalyzeResponse)
-                result = outcome.result.result
-                usage_results.append((job.input_ref, outcome.result.usage))
-            else:
-                result = outcome.result
             if fmt == "json":
                 dump_json(
                     _redact_remote_result(result, input_url=job.input_url)
                     if job.input_url is not None else result,
                     out=job.out_path,
                 )
+                if both:
+                    sibling = md_path or _md_sibling(job.out_path)
+                    sibling.write_text(_markdown_for(job, result, anchor_level), encoding="utf-8")
+                    written.append(sibling)
             else:
                 job.out_path.parent.mkdir(parents=True, exist_ok=True)
-                job.out_path.write_text(
-                    (
-                        _render_remote_markdown(result, input_url=job.input_url)
-                        if job.input_url is not None
-                        else render_markdown(result)
-                    ),
-                    encoding="utf-8",
-                )
+                job.out_path.write_text(_markdown_for(job, result, anchor_level), encoding="utf-8")
             written.append(job.out_path)
             results_report.append({"input": job.input_ref, "status": "succeeded",
                                    "analyzer": job.analyzer_id, "output": str(job.out_path)})
         except Exception as exc:  # noqa: BLE001 — per-file isolation on write
             err = _friendly_analyze_error(exc, remote=job.input_url is not None)
+            if operation_id:  # not deleted: the result stays recoverable for 24 hours
+                err += f"\nThe result is kept on the service for 24 hours (operation id {operation_id})."
             failures.append((job.input_ref, err))
             results_report.append({"input": job.input_ref, "status": "failed",
                                    "analyzer": job.analyzer_id, "error": err})
+        else:
+            if not delay_delete:
+                _delete_remote(client, operation_id, job.input_ref)
 
     with calling_time(show_calling_time) as calling_timer:
         resolve_identifier(ANALYZE.operation)(
@@ -773,14 +820,17 @@ def cmd_analyze(
         _write_analyze_report(report_path, analyzer_id=effective_analyzer, fmt=fmt,
                               results=results_report + skipped_report)
         console.print(f"[dim]report:[/dim] wrote {report_path}")
-    summary = [f"[green]{len(written)} ok[/green]", f"[red]{len(failures)} failed[/red]"]
+    summary = [f"[green]{len(results_report) - len(failures)} ok[/green]", f"[red]{len(failures)} failed[/red]"]
     if skipped:
         summary.append(f"[dim]{len(skipped)} skipped (existing)[/dim]")
     if input_plan.skipped:
         summary.append(f"[dim]{len(input_plan.skipped)} skipped (discovery)[/dim]")
     console.print(", ".join(summary))
+    # Every payload went to a file, so stdout is free: list the files there, one per
+    # line, so a caller (or agent) learns the results without parsing diagnostics.
     for path in written:
-        console.print(f"  [green]->[/green] {path}")
+        sys.stdout.write(f"{path}\n")
+    sys.stdout.flush()
     if failures:
         # List every failed input and its full reason — never truncate the file
         # list or the per-file service message, so an agent can act on each one
@@ -795,3 +845,11 @@ def cmd_analyze(
     calling_timer.print()
     if failures:
         sys.exit(GENERIC_ERROR)
+
+
+# The shared spec describes --analyzer for every frontend; only this CLI has the
+# environment-variable and file-type defaults, so it documents them here.
+for _param in cmd_analyze.params:
+    if _param.name == "analyzer_id":
+        _param.help = ("Analyzer name; defaults to CU_DEFAULT_ANALYZER, the profile default_analyzer, "
+                       "or prebuilt-documentSearch / prebuilt-*Search by file type.")

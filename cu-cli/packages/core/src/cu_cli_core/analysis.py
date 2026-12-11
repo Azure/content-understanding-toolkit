@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-RESULT_SUFFIXES = (".result.md", ".result.json")
+RESULT_SUFFIXES = (".result.rich.md", ".result.map.json", ".result.md", ".result.json")
 
 
 def result_path(path: str, fmt: str) -> Path:
@@ -67,6 +67,25 @@ class AnalyzeResponse:
 
     result: Any
     usage: Any = None
+    # Service-side id of the stored result; pass it to delete_analysis_result()
+    # once the caller has persisted the result.
+    operation_id: Optional[str] = None
+
+
+def delete_analysis_result(client: Any, operation_id: Optional[str]) -> Optional[bool]:
+    """Best-effort ``DELETE`` of a retrieved analysis result on the service.
+
+    Returns ``True`` on success, ``False`` when the service refused, ``None`` when
+    there was nothing to delete.
+    """
+    delete = getattr(client, "delete_result", None)
+    if not operation_id or delete is None:
+        return None
+    try:
+        delete(operation_id)
+    except Exception:  # noqa: BLE001 - a failed cleanup must not fail the analysis
+        return False
+    return True
 
 
 @dataclass
@@ -247,7 +266,16 @@ def analyze_bytes_with_usage(
         result = raw_response.json()
     else:
         result = completed
-    return AnalyzeResponse(result=result, usage=getattr(poller, "usage", None))
+    return AnalyzeResponse(
+        result=result, usage=getattr(poller, "usage", None),
+        operation_id=_operation_id(poller, result),
+    )
+
+
+def _operation_id(poller: Any, result: Any) -> Optional[str]:
+    return getattr(poller, "operation_id", None) or (
+        result.get("id") if isinstance(result, dict) else None
+    )
 
 
 def _analysis_url_input(url: str) -> Any:
@@ -292,7 +320,10 @@ def analyze_url_with_usage(
         result = raw_response.json()
     else:
         result = completed
-    return AnalyzeResponse(result=result, usage=getattr(poller, "usage", None))
+    return AnalyzeResponse(
+        result=result, usage=getattr(poller, "usage", None),
+        operation_id=_operation_id(poller, result),
+    )
 
 
 def analyze_bytes_inline(
