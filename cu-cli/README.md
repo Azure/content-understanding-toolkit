@@ -48,7 +48,7 @@ element. For an agent, write the outputs to files: it can `grep`/`head` the Mark
 parts it needs instead of loading the whole document into its context.
 
 To point back to the source, add `--anchor-level coarse` (sections, tables, figures) or
-`--anchor-level paragraph` (also every paragraph). The Markdown then carries anchors such as
+`--anchor-level paragraph` (also paragraphs outside tables and figures). The Markdown then carries anchors such as
 `<!-- cu-anchor: p3 -->`: a letter for the element type (`s` section, `t` table, `f` figure,
 `p` paragraph) and its index in the JSON result, so `p3` is the fourth paragraph. Paragraphs
 inside a table or figure are cited through that table or figure. `cu resolve` turns an anchor
@@ -64,13 +64,13 @@ run locally, without calling the service.
 | Cheapest OCR + layout, no LLM | `cu analyze doc.pdf -a prebuilt-layout` | Markdown + tables, no summary or figure descriptions. `-a prebuilt-read` for text only. |
 | Which fields are in here? | `cu analyze doc.pdf -a prebuilt-documentFields` | Key/value pairs proposed by the model. |
 | Extract fields (invoice, receipt, ID…) | `cu analyze invoice.pdf -a prebuilt-invoice --format json` | Typed fields with confidence, bounding box (`source`) and span. See all [prebuilt analyzers](https://learn.microsoft.com/azure/ai-services/content-understanding/concepts/prebuilt-analyzers). |
-| Extract *my* fields | `cu analyzer schema create --from-sample f.pdf …` → `cu analyzer create` | A custom analyzer. See [Create a custom analyzer](#create-a-custom-analyzer). |
+| Extract *my* fields | `cu analyzer schema create --from-sample f.pdf …` → `cu analyzer create` | A custom analyzer. See [Create a custom analyzer](https://github.com/Azure/content-understanding-toolkit/blob/main/cu-cli/README.md#create-a-custom-analyzer). |
 | Batch a folder | `cu analyze --source docs/ --format both --output-dir out/ --yes` | `NAME.result.md` and `NAME.result.json` per input in `out/`; every written path is printed on stdout, one per line. |
 
 Audio and video give a timestamped transcript in the Markdown; cite by time there (`cu resolve`
 is for documents and images). Once the output is written, `cu analyze` deletes the result on the
-service, which would otherwise keep it for up to 24 hours. No endpoint yet? See
-[Install](#install) and [Connect to Microsoft Foundry](#connect-to-microsoft-foundry-and-check-setup).
+service, which would otherwise keep it for up to 24 hours (`--delay-delete` keeps it). No endpoint yet? See
+[Install](https://github.com/Azure/content-understanding-toolkit/blob/main/cu-cli/README.md#install) and [Connect to Microsoft Foundry](https://github.com/Azure/content-understanding-toolkit/blob/main/cu-cli/README.md#connect-to-microsoft-foundry-and-check-setup).
 
 ## Content Understanding concepts
 

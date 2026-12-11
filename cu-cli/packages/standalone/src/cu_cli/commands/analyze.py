@@ -476,6 +476,7 @@ def cmd_analyze(
     output_file,
     output_format,
     anchor_level,
+    delay_delete,
     report_path,
     concurrency,
     on_existing,
@@ -506,7 +507,8 @@ def cmd_analyze(
         stem = Path(output_file)
         if stem.suffix.lower() in (".json", ".md"):
             stem = stem.with_suffix("")
-        output_file, md_path = stem.with_suffix(".json"), stem.with_suffix(".md")
+        # append, not with_suffix: "invoice.v2" must stay "invoice.v2.json"/"invoice.v2.md"
+        output_file, md_path = stem.with_name(stem.name + ".json"), stem.with_name(stem.name + ".md")
 
     try:
         request = build_request(
@@ -523,6 +525,7 @@ def cmd_analyze(
                 "show_usage": show_usage,
                 "output_format": output_format,
                 "anchor_level": anchor_level,
+                "delay_delete": delay_delete,
                 "output_file": output_file,
                 "out_dir": out_dir,
                 "on_existing": on_existing,
@@ -735,7 +738,8 @@ def cmd_analyze(
                     )
                     console.print(f"[dim]report:[/dim] wrote {report_path}")
                 raise CuCliError(error) from exc
-        _delete_remote(client, operation_id, job.input_ref)
+        if not delay_delete:
+            _delete_remote(client, operation_id, job.input_ref)
         if report_path is not None:
             _write_analyze_report(
                 report_path, analyzer_id=effective_analyzer, fmt=fmt,
@@ -798,7 +802,8 @@ def cmd_analyze(
             results_report.append({"input": job.input_ref, "status": "failed",
                                    "analyzer": job.analyzer_id, "error": err})
         else:
-            _delete_remote(client, operation_id, job.input_ref)
+            if not delay_delete:
+                _delete_remote(client, operation_id, job.input_ref)
 
     with calling_time(show_calling_time) as calling_timer:
         resolve_identifier(ANALYZE.operation)(
@@ -840,3 +845,11 @@ def cmd_analyze(
     calling_timer.print()
     if failures:
         sys.exit(GENERIC_ERROR)
+
+
+# The shared spec describes --analyzer for every frontend; only this CLI has the
+# environment-variable and file-type defaults, so it documents them here.
+for _param in cmd_analyze.params:
+    if _param.name == "analyzer_id":
+        _param.help = ("Analyzer name; defaults to CU_DEFAULT_ANALYZER, the profile default_analyzer, "
+                       "or prebuilt-documentSearch / prebuilt-*Search by file type.")

@@ -265,7 +265,7 @@ ANALYZE = CommandSpec(
             aliases=("-a",),
             field="analyzer",
             parser_name="analyzer_id",
-            help="Analyzer name; defaults to CU_DEFAULT_ANALYZER, the profile default_analyzer, or prebuilt-documentSearch / prebuilt-*Search by file type.",
+            help="Analyzer name; defaults to the configured default analyzer.",
         ),
         ArgumentSpec(
             "--inline",
@@ -307,9 +307,19 @@ ANALYZE = CommandSpec(
             parser_name="anchor_level",
             help="Anchors in the Markdown that `cu resolve` maps back to page and bounding box: "
                  "page (page markers only, the default), coarse (adds <!-- cu-anchor: s1 --> on "
-                 "sections, tables and figures) or paragraph (also on every paragraph).",
+                 "sections, tables and figures) or paragraph (also on paragraphs outside tables and "
+                 "figures; those are cited through their table or figure anchor).",
             choices=("page", "coarse", "paragraph"),
             default="page",
+            classification=SurfaceClassification.FRONTEND_PRESENTATION,
+        ),
+        ArgumentSpec(
+            "--delay-delete",
+            field="delay_delete",
+            parser_name="delay_delete",
+            help="Do not delete the analysis result on the service after the output is written; "
+                 "the service deletes it after 24 hours. The operation id stays in the JSON.",
+            value_type=ArgumentValueType.BOOLEAN,
             classification=SurfaceClassification.FRONTEND_PRESENTATION,
         ),
         ArgumentSpec(

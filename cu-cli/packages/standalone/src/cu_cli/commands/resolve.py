@@ -79,7 +79,7 @@ def cmd_resolve(result: Path, ids: tuple[str, ...], around: int, text_chars: int
            "[bold cyan]Common commands:[/bold cyan]\n\n"
            "[bold green]cu render[/bold green] [bold yellow]doc.json[/bold yellow] "
            "[bold cyan]--anchor-level paragraph[/bold cyan]\n\n"
-           "[white]\u00a0\u00a0Markdown with an anchor on every paragraph, to stdout.[/white]",
+           "[white]\u00a0\u00a0Markdown with paragraph anchors (outside tables and figures), to stdout.[/white]",
 )
 @click.argument("result", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--anchor-level", type=click.Choice(["page", "coarse", "paragraph"]),
@@ -89,6 +89,12 @@ def cmd_resolve(result: Path, ids: tuple[str, ...], around: int, text_chars: int
               help="Write the Markdown to this file (its path is printed) instead of stdout.")
 @friendly_errors
 def cmd_render(result: Path, anchor_level: str, output_file: Path | None) -> None:
+    if output_file is not None and output_file.exists() and output_file.samefile(result):
+        raise CuCliError(
+            f"--output-file is the input result: {output_file}",
+            hint="choose another file; the JSON result is not overwritten.",
+            exit_code=VALIDATION_FAILURE,
+        )
     dump_markdown(_load_result(result), out=output_file, level=anchor_level)
     if output_file is not None:
         sys.stdout.write(f"{output_file}\n")

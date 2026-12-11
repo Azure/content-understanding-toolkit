@@ -110,7 +110,7 @@ class OrderedHelpGroup(click.RichGroup):
         ),
         (
             "cu analyze sample.pdf --anchor-level paragraph --format both --output-file sample",
-            "Write sample.md (with <!-- cu-anchor: p30 --> on every paragraph) and sample.json "
+            "Write sample.md (with paragraph anchors such as <!-- cu-anchor: p30 -->) and sample.json "
             "from one call.",
         ),
         (

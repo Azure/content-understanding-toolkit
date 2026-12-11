@@ -1415,6 +1415,48 @@ def test_analyze_deletes_service_result_only_after_outputs_are_written(monkeypat
     assert res.exit_code == 0 and "could not delete" in _plain(res.output) and "op-9" in res.output
 
 
+def test_render_refuses_to_overwrite_its_input_json():
+    original = json.dumps({"status": "Succeeded", "result": {"contents": [
+        {"kind": "document", "markdown": "# T\n"}]}})
+    Path("r.json").write_text(original, encoding="utf-8")
+    Path("link.json").symlink_to("r.json")
+    for target in ("r.json", "./r.json", "link.json"):
+        res = _run("render", "r.json", "--output-file", target)
+        assert res.exit_code == 2 and "input result" in _plain(res.output), target
+    assert Path("r.json").read_text(encoding="utf-8") == original
+
+
+def test_analyze_both_keeps_dotted_names_and_delay_delete_skips_delete(monkeypatch):
+    from cu_cli_core.analysis import AnalyzeResponse
+
+    Path("invoice.pdf").write_bytes(b"x")
+    result = {"status": "Succeeded", "result": {"contents": [{"markdown": "# T", "kind": "document"}]}}
+
+    class _Client:
+        deleted: list[str] = []
+
+        def delete_result(self, operation_id):
+            self.deleted.append(operation_id)
+
+    client = _Client()
+    monkeypatch.setattr("cu_cli.commands.analyze.build_client", lambda *_a, **_k: client)
+    monkeypatch.setattr("cu_cli.commands.analyze._run_one",
+                        lambda _c, job: (job, AnalyzeResponse(result=result, operation_id="op-7")))
+    res = _run("analyze", "invoice.pdf", "--format", "both", "--output-file", "invoice.v2",
+               "--delay-delete")
+    assert res.exit_code == 0, res.output
+    assert Path("invoice.v2.json").exists() and Path("invoice.v2.md").exists()
+    assert client.deleted == []
+
+
+def test_analyze_help_documents_standalone_analyzer_defaults():
+    from cu_cli_core.command_spec import ANALYZE
+
+    shared = next(a for a in ANALYZE.arguments if a.name == "--analyzer").help
+    assert "CU_DEFAULT_ANALYZER" not in shared  # az cu shares this text
+    assert "CU_DEFAULT_ANALYZER" in _plain(_run("analyze", "--help").output)
+
+
 def test_readme_sample_analyze_single_file_output_json(monkeypatch):
     sample = Path("sample_invoice.pdf")
     sample.write_bytes(b"%PDF-1.4 sample")
