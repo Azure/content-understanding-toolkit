@@ -58,7 +58,7 @@ run locally, without calling the service.
 | I want to… | Command | You get |
 | --- | --- | --- |
 | Read a document as Markdown | `cu analyze doc.pdf` | Text, tables, summary and figure descriptions. Default analyzer: `prebuilt-documentSearch`. |
-| …and cite any paragraph later | `cu analyze doc.pdf --anchor-level paragraph --format both --output-file doc` | `doc.md` with an anchor per paragraph and `doc.json`, from one call. Both paths are printed on stdout. |
+| …and cite paragraphs later | `cu analyze doc.pdf --anchor-level paragraph --format both --output-file doc` | `doc.md` with anchors for paragraphs outside tables and figures; paragraphs inside them use the enclosing table (`t`) or figure (`f`) anchor. Also writes `doc.json` from one call. Both paths are printed on stdout. |
 | Page + bbox + context of an anchor | `cu resolve doc.json p3 --around 1` | Page, bounding box (inches), text, and the block before and after. |
 | Markdown again from the saved JSON | `cu render doc.json --anchor-level coarse` | The Markdown at any anchor level, without a new analysis. |
 | Cheapest OCR + layout, no LLM | `cu analyze doc.pdf -a prebuilt-layout` | Markdown + tables, no summary or figure descriptions. `-a prebuilt-read` for text only. |
