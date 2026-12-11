@@ -10,10 +10,11 @@
   helper so frontends can delete a stored analysis result after saving it.
 - Added shared analyzer-default configuration through `CU_DEFAULT_ANALYZER`.
 
-### Bugs Fixed
+### Compatibility
 
-- Replaced SHA-1 with SHA-256 for deterministic output filename collision
-  suffixes.
+- Output filename collision suffixes now use SHA-256 instead of SHA-1. Existing
+  collision-suffixed results may not be recognized by `--on-existing skip`,
+  causing those inputs to be analyzed again.
 
 ## 0.1.0b3 (2026-09-14)
 

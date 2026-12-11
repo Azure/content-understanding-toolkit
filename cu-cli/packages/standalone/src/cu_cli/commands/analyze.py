@@ -643,7 +643,7 @@ def cmd_analyze(
                      "`cu profile set api_version 2026-06-01-preview`.",
             )
 
-    skipped: list[Path] = []
+    skipped: list[AnalyzeJob] = []
     if not to_stdout:
         _reject_source_overwrite(input_plan, jobs, both=both, md_path=md_path)
         if not dry_run:
@@ -662,7 +662,7 @@ def cmd_analyze(
                     exit_code=VALIDATION_FAILURE,
                 )
             if policy is ExistingResultPolicy.SKIP:
-                skipped = [p for j in existing for p in _outputs_of(j, both, md_path)]
+                skipped = existing
                 for j in existing:
                     skipped_report.append({
                         "input": j.input_ref,
@@ -680,7 +680,7 @@ def cmd_analyze(
                 )
         if not jobs:
             message = (
-                f"[green]nothing to do:[/green] {len(skipped)} result file(s) already exist "
+                f"[green]nothing to do:[/green] {len(skipped)} input(s) already have existing results "
                 "(skipped)."
             )
             if input_plan.skipped:

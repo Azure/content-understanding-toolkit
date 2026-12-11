@@ -2716,11 +2716,43 @@ def test_analyze_on_existing_skip_skips_existing_result(monkeypatch):
 
     res = _run(
         "analyze", "doc.pdf", "--analyzer", "prebuilt-layout",
-        "--output-dir", "out", "--format", "json", "--on-existing", "skip",
+        "--output-dir", "out", "--format", "both", "--on-existing", "skip",
     )
     assert res.exit_code == 0, res.output
     assert calls == []
     assert "nothing to do" in res.output
+    assert "1 input(s) already have existing results" in res.output
+    assert "2 result file(s)" not in res.output
+
+
+def test_analyze_on_existing_skip_summary_counts_inputs_not_output_files(monkeypatch):
+    Path("batch").mkdir()
+    Path("batch/skip.pdf").write_bytes(b"%PDF-1.4 x")
+    Path("batch/run.pdf").write_bytes(b"%PDF-1.4 x")
+    Path("out").mkdir()
+    Path("out/skip.pdf.result.json").write_text("{}", encoding="utf-8")
+
+    calls: list[str] = []
+    result = {"status": "Succeeded", "result": {"contents": [
+        {"kind": "document", "markdown": "# Title\n\nBody."}
+    ]}}
+
+    def _fake_run_one(_client, job):
+        calls.append(job.input_ref)
+        return job, result
+
+    monkeypatch.delenv("CU_ON_EXISTS", raising=False)
+    monkeypatch.setattr("cu_cli.commands.analyze.build_client", lambda *_a, **_k: object())
+    monkeypatch.setattr("cu_cli.commands.analyze._run_one", _fake_run_one)
+
+    res = _run(
+        "analyze", "--source", "batch", "--analyzer", "prebuilt-layout",
+        "--output-dir", "out", "--format", "both", "--on-existing", "skip", "--yes",
+    )
+    assert res.exit_code == 0, res.output
+    assert len(calls) == 1 and calls[0].endswith("run.pdf")
+    assert "1 skipped (existing)" in _plain(res.output)
+    assert "2 skipped (existing)" not in _plain(res.output)
 
 
 def test_analyze_on_existing_reanalyzes_existing_result(monkeypatch):
