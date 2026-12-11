@@ -6,8 +6,8 @@
 
 - `cu analyze` can choose a default analyzer automatically, based on the input file type. Set `CU_DEFAULT_ANALYZER` or a profile's `default_analyzer` to override the default; `--analyzer` still takes precedence.
 - Choose Markdown or JSON with `--format md|json`. Use `--format both` to save both views from one analysis request; `--output-file NAME` writes `NAME.md` and `NAME.json`, while `--output-dir` creates both result files for each input.
-- Markdown anchors are off by default. Use `--anchor-level coarse` to add anchors for sections, tables, and figures, or `--anchor-level paragraph` to include paragraphs outside tables and figures as well.
-- Use `cu resolve RESULT.json ID... [--around N]` to look up an anchor's page, bounding box, text, and neighboring content offline. Use `cu render RESULT.json [--anchor-level LEVEL]` to generate Markdown from a saved JSON result without another analysis request.
+- Markdown anchors are IDs in the generated Markdown that let an agent cite specific parts of the source document. Anchors are off by default. Use `--anchor-level coarse` for sections, tables, and figures, or `--anchor-level paragraph` to also include paragraphs outside tables and figures. Paragraphs inside a table or figure use its anchor.
+- Ground an agent's answer in the source document without sending it the entire document: use `cu resolve RESULT.json ID... [--around N]` to retrieve the cited text, its page and bounding box, and optional surrounding content from the saved JSON. Use `cu render RESULT.json [--anchor-level LEVEL]` to recreate the Markdown from that JSON. Both commands run offline.
 - After writing the output, `cu analyze` deletes the stored service result. Use `--delay-delete` to keep it available for up to 24 hours. If saving output fails, the result is kept and its operation ID is reported.
 
 ### Breaking Changes
