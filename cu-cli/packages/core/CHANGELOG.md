@@ -1,11 +1,20 @@
 # Release History
 
-## 0.1.0b4 (2026-09-17)
+## 0.1.0b4 (2026-12-11)
 
-### Bugs Fixed
+### Features Added
 
-- Replaced SHA-1 with SHA-256 for deterministic output filename collision
-  suffixes.
+- Added shared helpers to render saved analysis results as Markdown with
+  optional anchors, and to look up anchor IDs as page, bounding box, and text.
+- Added `operation_id` to `AnalyzeResponse` and the `delete_analysis_result()`
+  helper so frontends can delete a stored analysis result after saving it.
+- Added shared analyzer-default configuration through `CU_DEFAULT_ANALYZER`.
+
+### Compatibility
+
+- Output filename collision suffixes now use SHA-256 instead of SHA-1. Existing
+  collision-suffixed results may not be recognized by `--on-existing skip`,
+  causing those inputs to be analyzed again.
 
 ## 0.1.0b3 (2026-09-14)
 

@@ -289,14 +289,49 @@ def _validate_report_path(
                 )
 
 
+def _reject_source_overwrite(
+    input_plan: InputPlan, jobs: list[AnalyzeJob], *, both: bool, md_path: Path | None,
+) -> None:
+    """Refuse any planned output that is one of the local input files."""
+    sources = [item.path for item in input_plan.inputs
+               if not item.is_remote and item.path is not None and item.path.exists()]
+    if not sources:
+        return
+    for out in (out for job in jobs for out in _outputs_of(job, both, md_path)):
+        if not out.exists():
+            continue
+        for source in sources:
+            if out.samefile(source):
+                raise CuCliError(
+                    f"output would overwrite the input file: {out}",
+                    hint="choose a different --output-file or --output-dir; "
+                         "inputs are never overwritten.",
+                    exit_code=VALIDATION_FAILURE,
+                )
+
+
 def _preflight_output_writes(
     jobs: list[AnalyzeJob],
     *,
+    both: bool,
+    md_path: Path | None,
     report_path: Path | None,
 ) -> None:
-    output_paths = [job.out_path for job in jobs if job.out_path is not None]
+    output_paths = [
+        path
+        for job in jobs
+        for path in _outputs_of(job, both, md_path)
+    ]
     if report_path is not None:
         output_paths.append(report_path)
+
+    for path in output_paths:
+        if path.exists() and path.is_dir():
+            raise CuCliError(
+                f"Output path is a directory: {path}",
+                hint="choose a file path for the output.",
+                exit_code=VALIDATION_FAILURE,
+            )
 
     directories = {path.parent.resolve(strict=False) for path in output_paths}
     for directory in sorted(directories, key=str):
@@ -608,8 +643,9 @@ def cmd_analyze(
                      "`cu profile set api_version 2026-06-01-preview`.",
             )
 
-    skipped: list[Path] = []
+    skipped: list[AnalyzeJob] = []
     if not to_stdout:
+        _reject_source_overwrite(input_plan, jobs, both=both, md_path=md_path)
         if not dry_run:
             _validate_report_path(report_path, jobs, both=both, md_path=md_path)
         existing = [j for j in jobs if any(p.exists() for p in _outputs_of(j, both, md_path))]
@@ -626,7 +662,7 @@ def cmd_analyze(
                     exit_code=VALIDATION_FAILURE,
                 )
             if policy is ExistingResultPolicy.SKIP:
-                skipped = [p for j in existing for p in _outputs_of(j, both, md_path)]
+                skipped = existing
                 for j in existing:
                     skipped_report.append({
                         "input": j.input_ref,
@@ -644,7 +680,7 @@ def cmd_analyze(
                 )
         if not jobs:
             message = (
-                f"[green]nothing to do:[/green] {len(skipped)} result file(s) already exist "
+                f"[green]nothing to do:[/green] {len(skipped)} input(s) already have existing results "
                 "(skipped)."
             )
             if input_plan.skipped:
@@ -667,7 +703,7 @@ def cmd_analyze(
         _print_dry_run(execution_plan, analyzer_id=effective_analyzer)
         return
 
-    _preflight_output_writes(jobs, report_path=report_path)
+    _preflight_output_writes(jobs, both=both, md_path=md_path, report_path=report_path)
     client = build_client(profile, endpoint_override=endpoint, api_key_override=api_key,
                           api_version_override=api_version,
                           auth_mode_override=auth_mode)
