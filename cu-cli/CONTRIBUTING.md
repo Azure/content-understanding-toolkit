@@ -78,6 +78,11 @@ The clean wheel installation and pinned `azdev` checks run automatically in
 both `.github/workflows/ci.yml` for pull requests and
 `.github/workflows/release.yml` before an extension artifact is published.
 
+For maintenance releases of the deprecated `az cu` extension, follow the
+[extension publish checklist](../.github/skills/azure-cli-extension-publish-check/SKILL.md)
+for published-wheel dependency resolution, reference documentation, and the
+public-index install check.
+
 ## Running checks
 
 ```bash
