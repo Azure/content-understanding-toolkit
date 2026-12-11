@@ -4,13 +4,11 @@
 
 ### Features Added
 
-- Added `cu_cli_core.rich_markdown` to render analysis results as Markdown with
-  optional `cu-anchor` comments (`page`, `coarse`, or `paragraph`) and to resolve
-  anchors back to page, bounding box, and text.
-- Added `AnalyzeResponse.operation_id` and `delete_analysis_result()` for
-  best-effort deletion of a stored analysis result on the service.
-- Added the `--format`, `--anchor-level`, and `--delay-delete` analyze argument
-  specifications for frontends, and the `CU_DEFAULT_ANALYZER` environment variable.
+- Added shared helpers to render saved analysis results as Markdown with
+  optional anchors, and to look up anchor IDs as page, bounding box, and text.
+- Added `operation_id` to `AnalyzeResponse` and the `delete_analysis_result()`
+  helper so frontends can delete a stored analysis result after saving it.
+- Added shared analyzer-default configuration through `CU_DEFAULT_ANALYZER`.
 
 ### Bugs Fixed
 
